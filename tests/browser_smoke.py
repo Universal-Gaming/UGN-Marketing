@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory() as d:
             page.locator('#profileStarter').fill('An original gaming community.')
             page.locator('#profileSite').fill('https://example.com/')
             page.locator('#profileForm button[type=submit]').click()
-            expect(page.get_by_text('Example Gaming',exact=True).first).to_be_visible()
+            expect(page.locator('#profileList').get_by_text('Example Gaming',exact=True)).to_be_visible()
             page.locator('[data-tab="seo"]').first.click()
             page.locator('#seoUrl').fill('https://example.com/')
             page.locator('#runSeo').click()
