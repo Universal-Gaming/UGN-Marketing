@@ -1,0 +1,25 @@
+name: UGNMarketing
+options:
+  bundleIdPrefix: us.universalgaming
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  UGNMarketing:
+    type: application
+    platform: iOS
+    sources:
+      - path: App.swift
+      - path: ../web
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: us.universalgaming.marketing
+        PRODUCT_NAME: UGNMarketing
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: UGN Marketing
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        MARKETING_VERSION: 1.0
+        CURRENT_PROJECT_VERSION: 1
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: 5.0
