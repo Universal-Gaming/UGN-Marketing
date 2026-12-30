@@ -778,7 +778,7 @@ class SocialManager:
                 elif any(t['mode']=='auto' and (t['platform'] in ('bluesky','mastodon','threads','linkedin','slack') or t['platform']=='discord' and source.stat().st_size>8*1024*1024 or t['platform']=='telegram' and source.stat().st_size>20*1024*1024) for t in p['targets']):reason='Incompatible automatic destination'
                 if reason:skipped.append({'title':p['title'],'reason':reason})
                 else:drafts.append(p)
-            if not drafts or len(drafts)>14:raise ValueError('No eligible empty drafts (maximum 14). Existing media and incompatible destinations are protected.')
+            if not drafts or len(drafts)>90:raise ValueError('No eligible empty drafts (maximum 90). Existing media and incompatible destinations are protected.')
             stat=source.stat()
             ticket=hmac.new(self.review_key,json.dumps([group,asset,stat.st_size,stat.st_mtime_ns,drafts,skipped],sort_keys=True,ensure_ascii=False).encode(),hashlib.sha256).hexdigest()
             return ticket,[{'id':p['id'],'title':p['title'],'due':p['due']} for p in drafts],skipped
@@ -798,7 +798,7 @@ class SocialManager:
         if not isinstance(group,str) or not ID.fullmatch(group):raise ValueError('Choose a campaign group.')
         with self.lock:
             drafts=[p for p in self.posts if p.get('group_id')==group and all(t['status']=='draft' for t in p['targets'])]
-            if not drafts or len(drafts)>14:raise ValueError('Choose a campaign with 1–14 remaining drafts.')
+            if not drafts or len(drafts)>90:raise ValueError('Choose a campaign with 1–90 remaining drafts.')
             prepared=[self.prepare_schedule(p) for p in sorted(drafts,key=lambda p:(p['due'],p['id']))]
             # Review exact content, destinations and connected account fingerprints; never expose fingerprints.
             ticket=hmac.new(self.review_key,json.dumps([prepared,[self.brands[p['brand']] for p in prepared]],sort_keys=True,ensure_ascii=False).encode(),hashlib.sha256).hexdigest()

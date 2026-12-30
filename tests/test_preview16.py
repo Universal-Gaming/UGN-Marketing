@@ -27,6 +27,9 @@ class Preview16Tests(unittest.TestCase):
                 self.assertEqual(len(rows),90);self.assertEqual(len({p['title'] for p in rows}),90)
                 self.assertEqual(rows[-1]['due']-rows[0]['due'],89*86400)
                 self.assertTrue(all(t['status']=='draft' and t['mode']=='manual' for p in rows for t in p['targets']))
+                ticket,review,_=m.bulk_review(rows[0]['group_id']);self.assertEqual(len(review),90)
+                with self.assertRaises(ValueError):m.bulk_schedule(rows[0]['group_id'],ticket,False)
+                self.assertTrue(all(t['status']=='draft' for p in m.posts for t in p['targets']))
             finally:self.stop(s)
     def test_voice_persistence_and_brand_copy(self):
         with tempfile.TemporaryDirectory() as d:
