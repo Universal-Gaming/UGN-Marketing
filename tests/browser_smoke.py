@@ -7,6 +7,7 @@ from playwright.sync_api import sync_playwright,expect
 from studio import Studio,Handler,ThreadingHTTPServer
 from social import SocialManager
 from marketing import Marketing
+from storyboards import Storyboards
 from test_marketing import HTML
 from test_preview3 import DID, URI, SESSION
 
@@ -15,7 +16,7 @@ with tempfile.TemporaryDirectory() as d:
     root=Path(d);shutil.copytree(ROOT/'web',root/'web')
     s=Studio(root,root/'comfy',False)
     server=ThreadingHTTPServer(('127.0.0.1',0),Handler);server.studio=s
-    manager=SocialManager(s,False);server.social=manager;server.marketing=Marketing(s.data)
+    manager=SocialManager(s,False);server.social=manager;server.marketing=Marketing(s.data);server.storyboards=Storyboards(manager,False)
     th=threading.Thread(target=server.serve_forever,daemon=True);th.start()
     try:
         with patch('marketing.fetch_page',return_value=('https://example.com/',HTML,len(HTML))), patch('social.bluesky_session',return_value=SESSION), patch('publishers.bluesky_stats',return_value={'platform':'bluesky','id':URI,'url':'https://bsky.app/profile/'+DID+'/post/3abc123','counts':{'Likes':8,'Replies':None,'Reposts':2,'Quotes':0}}), sync_playwright() as pw:
@@ -29,6 +30,24 @@ with tempfile.TemporaryDirectory() as d:
             page.locator('#profileSite').fill('https://example.com/')
             page.locator('#profileForm button[type=submit]').click()
             expect(page.locator('#profileList').get_by_text('Example Gaming',exact=True)).to_be_visible()
+            page.locator('[data-tab="campaignStudio"]').first.click()
+            expect(page.locator('#briefBrand')).to_contain_text('Example Gaming')
+            page.locator('#briefTopic').fill('Season Launch')
+            page.locator('#briefGoal').fill('Invite players')
+            page.locator('#briefFacts').fill('An original community event.')
+            page.locator('#briefDays').select_option('3')
+            page.locator('#briefSubmit').click()
+            expect(page.locator('#briefMessage')).to_contain_text('3 drafts created')
+            expect(page.locator('#groupReports')).to_contain_text('Season Launch')
+            expect(page.locator('#groupReports')).to_contain_text('draft 3')
+            with page.expect_download() as result:page.locator('#exportGroupReports').click()
+            assert result.value.suggested_filename=='ugn-campaign-reports.json'
+            expect(page.locator('#storySubmit')).to_be_disabled()
+            page.locator('#storySuggest').click()
+            expect(page.locator('#storyScenes textarea')).to_have_count(4)
+            expect(page.locator('#storyScenes textarea').first).to_have_value(__import__('re').compile('Season Launch'))
+            page.locator('#storyAdd').click()
+            expect(page.locator('#storyScenes textarea')).to_have_count(5)
             page.locator('[data-tab="connections"]').first.click()
             page.locator('#blueskyHandle').fill('example.bsky.social')
             page.locator('#blueskyPassword').fill('aaaa-bbbb-cccc-dddd')

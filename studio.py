@@ -257,6 +257,12 @@ class Handler(BaseHTTPRequestHandler):
             with s.lock:return self.json(200,{'jobs':[j for j in reversed(s.jobs) if j.get('kind')=='image'],'checkpoints':checkpoints(s.comfy),'engine_enabled':s.enabled})
         social=getattr(self.server,'social',None)
         if social and path=='/api/social/state':return self.json(200,social.snapshot())
+        if social and path=='/api/social/reports':
+            from campaigns import campaign_reports
+            snaps=marketing.snapshot()['public_stats'] if marketing else []
+            return self.json(200,{'groups':campaign_reports(social.snapshot()['posts'],snaps)})
+        boards=getattr(self.server,'storyboards',None)
+        if boards and path=='/api/storyboards':return self.json(200,{'projects':boards.snapshot(),'engine_available':s.enabled})
         if social and path=='/api/social/export':
             try:
                 params=parse_qs(urlsplit(self.path).query)
@@ -264,7 +270,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:return self.json(400,{'error':str(e)})
         if social and re.fullmatch(r'/social-media/[0-9a-f]{32}\.mp4',path):
             return self.file(social.uploads/path.rsplit('/',1)[1])
-        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js'):
+        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js','/campaign-studio.js'):
             file=s.root/'web'/('index.html' if path=='/' else path[1:])
             return self.file(file)
         if re.fullmatch(r'/media/[0-9a-f]{32}\.(mp4|png)',path):
@@ -326,7 +332,11 @@ class Handler(BaseHTTPRequestHandler):
                 elif action=='watch-manage':marketing.manage_watch(data)
                 elif action not in ('metric','import'):return self.json(404,{'error':'Unknown marketing action.'})
                 return self.json(200,marketing.snapshot())
+            boards=getattr(self.server,'storyboards',None)
+            if boards and self.path=='/api/storyboards':return self.json(201,{'project':boards.create(data)})
+            if boards and self.path=='/api/storyboards/manage':boards.manage(data);return self.json(200,{'ok':True})
             if social and self.path.startswith('/api/social/'):
+
                 action=self.path.rsplit('/',1)[-1]
                 if action=='write':
                     from writing import local_copy
@@ -337,6 +347,7 @@ class Handler(BaseHTTPRequestHandler):
                 if action=='draft':return self.json(201,{'post':social.save_draft(data)})
                 if action=='montage':return self.json(201,{'asset':social.montage(data)})
                 if action=='reformat':return self.json(201,{'asset':social.reformat(data.get('asset'),data.get('aspect'))})
+                if action=='brief':return self.json(201,{'posts':social.brief(data)})
                 if action=='weekly':return self.json(201,{'posts':social.weekly(data.get('start'),data.get('brand'))})
                 if action=='schedule':social.schedule(data.get('id'),data.get('confirm'))
                 elif action=='cancel':social.cancel(data.get('id'))
@@ -362,10 +373,12 @@ def serve(root,comfy,engine_enabled=True,open_browser=True):
     server.studio=s
     from social import SocialManager
     manager=SocialManager(s);server.social=manager
+    from storyboards import Storyboards
+    server.storyboards=Storyboards(manager)
     from marketing import Marketing
     server.marketing=Marketing(s.data)
     threading.Thread(target=server.marketing.monitor_loop,daemon=True).start()
     url=f'http://{HOST}:{server.server_port}';print('UGN Marketing —',url,flush=True);print('Keep this window open. Ctrl+C stops the app.',flush=True)
     if open_browser: webbrowser.open(url)
     try: server.serve_forever()
-    finally: server.marketing.watch_stop.set();manager.stop=True;manager.wake.set();s.stop=True;s.wake.set();server.server_close()
+    finally: server.storyboards.stop.set();server.marketing.watch_stop.set();manager.stop=True;manager.wake.set();s.stop=True;s.wake.set();server.server_close()

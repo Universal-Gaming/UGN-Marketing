@@ -241,6 +241,13 @@ class SocialManager:
                 p={'id':new_id(),'created':time.time(),**values};self.posts.append(p)
             p['updated']=time.time();self.save();return copy.deepcopy(p)
 
+    def brief(self,data):
+        from campaigns import brief_drafts
+        with self.lock:
+            created=brief_drafts(data,self.brands,PLATFORMS,validate)
+            if len(self.posts)+len(created)>5000:raise ValueError('Draft history limit reached.')
+            self.posts.extend(created);self.save();return copy.deepcopy(created)
+
     def weekly(self,start,brand=None):
         if not isinstance(start,(int,float)) or isinstance(start,bool) or not math.isfinite(start) or start<time.time()-86400:raise ValueError('Choose a valid starting time.')
         brand=brand or next(iter(self.brands),None)

@@ -119,7 +119,7 @@ function filterMatch(p){
  if(f==='published')return s.some(x=>['published','published_manual'].includes(x));
  return s.some(x=>['needs_review','failed'].includes(x));
 }
-$('campaignFilter').addEventListener('change',()=>renderList());
+$('campaignFilter').addEventListener('change',()=>renderList());$('campaignGroupFilter').addEventListener('change',()=>renderList());
 function renderMetrics(){
  const items=state.posts.flatMap(p=>p.targets),metrics=[['Campaign drafts',state.posts.filter(p=>p.targets.every(t=>t.status==='draft')).length],['Scheduled destinations',items.filter(t=>['scheduled','waiting_media','sending'].includes(t.status)).length],['Confirmed posts',items.filter(t=>['published','published_manual'].includes(t.status)).length],['Manual / needs review',items.filter(t=>['manual_ready','failed','needs_review'].includes(t.status)).length]];
  $('socialMetrics').replaceChildren();
@@ -151,7 +151,7 @@ async function downloadPack(p,platform='all'){
 }
 function campaignCard(p){
  const card=E('article','campaign'),head=E('div','campaign-header'),title=E('div','campaign-heading');
- title.append(E('span','brandtag',(state.brands[p.brand]?.name||'Unknown community')),E('h3','',p.title),E('small','',dateLabel(p.due)));
+ title.append(E('span','brandtag',(state.brands[p.brand]?.name||'Unknown community')),E('h3','',p.title),E('small','',dateLabel(p.due)));if(p.group_name)title.append(E('small','','Campaign: '+p.group_name));
  const allDraft=p.targets.every(t=>t.status==='draft'),allDone=p.targets.every(t=>['published','published_manual','cancelled','failed','needs_review'].includes(t.status));
  head.append(title,chip(allDraft?'draft':allDone?'finished':p.targets.some(t=>t.status==='manual_ready')?'manual_ready':'scheduled'));card.append(head);
  const body=E('div','campaign-content');const caption=E('div','captionbox',p.caption);body.append(caption);
@@ -182,8 +182,8 @@ function campaignCard(p){
  body.append(controls);card.append(body);return card;
 }
 function renderList(){
- if(!state)return;const box=$('campaignList');box.replaceChildren();
- const list=state.posts.filter(p=>(!selectedDay||dayKey(new Date(p.due*1000))===selectedDay)&&filterMatch(p)).sort((a,b)=>a.due-b.due);
+ if(!state)return;const group=$('campaignGroupFilter'),old=group.value;const groups=new Map(state.posts.filter(p=>p.group_id).map(p=>[p.group_id,p.group_name]));group.replaceChildren(option('All groups',''),...Array.from(groups,([id,name])=>option(name,id)));if(groups.has(old))group.value=old;const box=$('campaignList');box.replaceChildren();
+ const list=state.posts.filter(p=>(!selectedDay||dayKey(new Date(p.due*1000))===selectedDay)&&filterMatch(p)&&(!group.value||p.group_id===group.value)).sort((a,b)=>a.due-b.due);
  if(!list.length){box.append(E('div','quiet','No campaigns match. Save a draft or generate a weekly plan.'));return;}
  list.forEach(p=>box.append(campaignCard(p)));
 }
@@ -238,5 +238,7 @@ async function refresh(force=false){
   $('socialNotice').hidden=true;
  }catch(e){$('socialNotice').hidden=false;$('socialNotice').textContent='Local manager connection lost. Restart the application. '+e.message;}
 }
+document.addEventListener('ugn:show-group',async e=>{await refresh(true);selectedDay='';$('campaignFilter').value='all';$('campaignGroupFilter').value=e.detail.id;renderWeek();renderList();document.querySelector('[data-tab=planner]').click();});
+document.addEventListener('ugn:attach-promo',async e=>{await refresh(true);$('campaignAsset').value=e.detail.asset;setAssetPreview();document.querySelector('[data-tab=planner]').click();$('campaignForm').scrollIntoView({block:'start'});});
 refresh(true);setInterval(refresh,4000);
 })();

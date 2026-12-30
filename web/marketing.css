@@ -3,3 +3,5 @@
 
 .toolgrid>.panel,.graphic-preview{min-width:0}.graphic-preview{overflow:hidden}.topbar nav{min-width:0}
 .generated-picture{max-width:100%;max-height:420px;object-fit:contain;display:block;border-radius:8px;margin:10px 0}.marketing-entry>button+button,.marketing-entry>a+button{margin-left:8px}
+
+#campaignGroupFilter{min-width:0;max-width:100%;flex:1;color:var(--txt);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 9px}#campaignStudio progress{width:100%;accent-color:var(--cyan)}#storyScenes>div{border-bottom:1px solid var(--line);padding-bottom:10px}#storyScenes .tiny{margin-top:5px}
