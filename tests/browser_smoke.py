@@ -238,6 +238,11 @@ with tempfile.TemporaryDirectory() as d:
             expect(page.locator('#kitMessage')).to_contain_text('Logo ready')
             page.locator('#kitSave').click()
             expect(page.locator('#kitMessage')).to_contain_text('Brand kit saved')
+            stored=server.marketing.snapshot()['brand_kits'][next(iter(manager.brands))]
+            assert stored['tagline']=='Our original community' and stored['logo'].startswith('data:image/png;base64,')
+            page.locator('[data-tab="analytics"]').first.click()
+            page.locator('[data-tab="graphics"]').first.click()
+            expect(page.locator('#kitTagline')).to_have_value('Our original community')
             page.locator('#kitApply').click()
             expect(page.locator('#kitMessage')).to_contain_text('Brand kit applied')
             page.locator('#graphicFormat').select_option('thumbnail')

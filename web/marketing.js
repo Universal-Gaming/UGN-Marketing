@@ -108,10 +108,13 @@ by('graphicPhoto').addEventListener('change',async e=>{const f=e.target.files?.[
 document.addEventListener('ugn:image-background',async e=>{const seq=++photoGeneration;try{const r=await fetch(e.detail.url);if(!r.ok)throw Error('Image unavailable.');const image=await createImageBitmap(await r.blob());if(seq!==photoGeneration){image.close();return;}if(photo)photo.close();photo=image;draw();document.querySelector('[data-tab=graphics]').click();}catch(err){msg('graphicError',err.message);}});
 by('removeGraphicPhoto').addEventListener('click',()=>{photoGeneration++;if(photo)photo.close();photo=null;by('graphicPhoto').value='';draw();});
 by('exportGraphic').addEventListener('click',()=>{clearTimeout(timer);saveDesign();canvas.toBlob(b=>{if(!b){msg('graphicError','Could not export the PNG.');return;}const url=URL.createObjectURL(b),a=document.createElement('a');a.href=url;a.download='ugn-promo-'+by('graphicFormat').value+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);},'image/png');});
-async function loadGrowth(){
- const [social,market]=await Promise.all([fetch('/api/social/state').then(r=>r.json()),read()]);communities=social.brands||{};Object.assign(state,market);
- for(const id of ['kitBrand','ideasBrand']){const sel=by(id),old=sel.value;sel.replaceChildren(...Object.entries(communities).map(([key,b])=>new Option(b.name,key)));if(communities[old])sel.value=old;}
- renderMetrics();renderWeekly();loadKit();
+let loadedKitBrand=null,kitRecords={};
+async function loadGrowth(mode){
+ const [social,market]=await Promise.all([fetch('/api/social/state').then(r=>r.json()),read()]);communities=social.brands||{};
+ const sel=by(mode==='kit'?'kitBrand':'ideasBrand'),old=sel.value;
+ sel.replaceChildren(...Object.entries(communities).map(([key,b])=>new Option(b.name,key)));if(communities[old])sel.value=old;
+ if(mode==='kit'){kitRecords=market.brand_kits||{};if(loadedKitBrand!==sel.value)loadKit();}
+ else{Object.assign(state,market);renderMetrics();renderWeekly();}
 }
 function renderWeekly(){
  let sel=by('weeklySaved'),old=sel.value,rr=state.weekly_reports||[];sel.replaceChildren(...rr.map(r=>new Option(r.start+' – '+r.end,r.start)));if(rr.some(r=>r.start===old))sel.value=old;
@@ -133,15 +136,15 @@ async function ideas(auto=false){const box=by('ideasResults'),b=by('ideasRun'),m
 by('ideasRun').onclick=()=>ideas();by('ideasBrand').onchange=()=>ideas(true);by('ideasCampaign').onchange=()=>ideas(true);
 const colorIds=['kitDark','kitBase','kitAccent','kitLight'];
 function setKitColors(colors){colorIds.forEach((id,i)=>by(id).value=colors[i]);}
-function loadKit(){++kitGeneration;by('kitLogo').value='';const id=by('kitBrand').value,b=communities[id],k=state.brand_kits?.[id];by('kitName').value=k?.name||b?.name?.slice(0,60)||'';by('kitTagline').value=k?.tagline||b?.starter?.slice(0,180)||'';by('kitCTA').value=k?.cta||'Join our community';by('kitTheme').value=k?.theme||'cosmic';setKitColors(k?.colors?.length===4?k.colors:palettes[by('kitTheme').value]);kitLogo=k?.logo||'';by('kitMessage').textContent=k?'Saved kit loaded'+(kitLogo?' · logo included.':'.'):'Create a kit for this community.';by('kitSave').disabled=!b;by('kitApply').disabled=!b;}
+function loadKit(){++kitGeneration;by('kitLogo').value='';const id=by('kitBrand').value,b=communities[id],k=kitRecords[id];loadedKitBrand=id;by('kitName').value=k?.name||b?.name?.slice(0,60)||'';by('kitTagline').value=k?.tagline||b?.starter?.slice(0,180)||'';by('kitCTA').value=k?.cta||'Join our community';by('kitTheme').value=k?.theme||'cosmic';setKitColors(k?.colors?.length===4?k.colors:palettes[by('kitTheme').value]);kitLogo=k?.logo||'';by('kitMessage').textContent=k?'Saved kit loaded'+(kitLogo?' · logo included.':'.'):'Create a kit for this community.';by('kitSave').disabled=!b;by('kitApply').disabled=!b;}
 by('kitBrand').onchange=loadKit;by('kitTheme').onchange=()=>setKitColors(palettes[by('kitTheme').value]);
 by('kitLogo').onchange=async e=>{const f=e.target.files?.[0],generation=++kitGeneration;if(!f)return;try{if(f.size>10*1024*1024||!['image/png','image/jpeg','image/webp'].includes(f.type))throw Error('Choose a supported image under 10 MiB.');const img=await createImageBitmap(f);if(generation!==kitGeneration){img.close();return;}if(img.width*img.height>32_000_000){img.close();throw Error('Logo exceeds 32 megapixels.');}const c=document.createElement('canvas'),scale=Math.min(1,256/Math.max(img.width,img.height));c.width=Math.max(1,Math.round(img.width*scale));c.height=Math.max(1,Math.round(img.height*scale));c.getContext('2d').drawImage(img,0,0,c.width,c.height);img.close();kitLogo=c.toDataURL('image/png');if(kitLogo.length>400000){kitLogo='';throw Error('Logo output is too large.');}by('kitMessage').textContent='Logo ready; save the kit.';}catch(err){by('kitMessage').textContent=err.message;}};
 by('kitClearLogo').onclick=()=>{++kitGeneration;kitLogo='';by('kitLogo').value='';by('kitMessage').textContent='Logo removed from draft kit. Save to keep this change.';};
 function kitData(){return {brand:by('kitBrand').value,name:by('kitName').value,tagline:by('kitTagline').value,cta:by('kitCTA').value,theme:by('kitTheme').value,colors:colorIds.map(id=>by(id).value),logo:kitLogo};}
-by('kitSave').onclick=async()=>{const b=by('kitSave'),d=kitData();b.disabled=true;try{const k=await act('brand-kit',d);state.brand_kits??={};state.brand_kits[d.brand]=k;by('kitMessage').textContent='Brand kit saved locally.';}catch(e){by('kitMessage').textContent=e.message;}finally{b.disabled=false;}};
+by('kitSave').onclick=async()=>{const b=by('kitSave'),d=kitData();b.disabled=true;try{const k=await act('brand-kit',d);kitRecords[d.brand]=k;by('kitMessage').textContent='Brand kit saved locally.';}catch(e){by('kitMessage').textContent=e.message;}finally{b.disabled=false;}};
 by('kitApply').onclick=async()=>{const d=kitData();try{let logo=null;if(d.logo){logo=new Image();logo.src=d.logo;await logo.decode();}if(appliedLogo?.close)appliedLogo.close();appliedLogo=logo;appliedKit=d;by('graphicBrand').value=d.name;by('graphicCaption').value=d.tagline;by('graphicCTA').value=d.cta;by('graphicTheme').value=d.theme;designTouched=true;draw();saveDesign();by('kitMessage').textContent='Brand kit applied to artwork.';}catch(e){by('kitMessage').textContent=e.message;}};
-document.querySelector('[data-tab=graphics]').addEventListener('click',()=>loadGrowth().catch(e=>by('kitMessage').textContent=e.message));
-document.querySelector('[data-tab=analytics]').addEventListener('click',()=>loadGrowth().then(()=>ideas(true)).catch(e=>by('ideasResults').textContent=e.message));
+document.querySelector('[data-tab=graphics]').addEventListener('click',()=>loadGrowth('kit').catch(e=>by('kitMessage').textContent=e.message));
+document.querySelector('[data-tab=analytics]').addEventListener('click',()=>loadGrowth('ideas').then(()=>ideas(true)).catch(e=>by('ideasResults').textContent=e.message));
 
 draw();
 load();
