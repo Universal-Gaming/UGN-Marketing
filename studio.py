@@ -133,6 +133,19 @@ class Studio:
         with self.lock:self.jobs.append(j);self.save();self.wake.set()
         return dict(j)
 
+    def submit_image_batch(self,data):
+        if data.get('confirm') is not True:raise ValueError('Confirm local image generation.')
+        if not self.enabled:raise ValueError('Start UGN Marketing with Video.cmd to use the local GPU engine.')
+        prompts=data.get('prompts')
+        if not isinstance(prompts,list) or not 2<=len(prompts)<=6:raise ValueError('Choose 2–6 marketing image prompts.')
+        jobs=[validate_image({'prompt':p,'checkpoint':data.get('checkpoint'),'negative':data.get('negative',''),'aspect':data.get('aspect','square'),'steps':data.get('steps',20)},self.comfy) for p in prompts]
+        try:req('/system_stats',timeout=3)
+        except Exception:raise ValueError('Local GPU engine unavailable.')
+        with self.lock:
+            if sum(j['status'] in ('queued','running') for j in self.jobs)+len(jobs)>20:raise ValueError('Local render queue limit is 20 active jobs.')
+            self.jobs.extend(jobs);self.save();self.wake.set()
+        return [dict(j) for j in jobs]
+
     def cancel(self,id):
         with self.lock:
             j=next((x for x in self.jobs if x['id']==id),None)
@@ -261,13 +274,14 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/images':
             with s.lock:return self.json(200,{'jobs':[j for j in reversed(s.jobs) if j.get('kind')=='image'],'checkpoints':checkpoints(s.comfy),'engine_enabled':s.enabled})
         social=getattr(self.server,'social',None)
+        if social and path=='/api/social/production':return self.json(200,social.production_snapshot())
         if social and path=='/api/social/creative-batches':return self.json(200,{'batches':social.creative_batches()})
         if social and path=='/api/social/state':return self.json(200,social.snapshot())
         if social and path=='/api/social/voices':
             from narration import voices
             return self.json(200,{'voices':voices()})
         if social and re.fullmatch(r'/creative-batch/[0-9a-f]{32}\.zip',path):return self.file(social.exports/('creative-'+path.rsplit('/',1)[1]),attachment=True)
-        if social and re.fullmatch(r'/narration/[0-9a-f]{32}\.wav',path):return self.file(social.narrations/path.rsplit('/',1)[-1],attachment=True)
+        if social and re.fullmatch(r'/narration/[0-9a-f]{32}\.(wav|srt)',path):return self.file(social.narrations/path.rsplit('/',1)[-1],attachment=True)
         if social and path=='/api/social/reports':
             from campaigns import campaign_reports
             snaps=marketing.snapshot()['public_stats'] if marketing else []
@@ -281,7 +295,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:return self.json(400,{'error':str(e)})
         if social and re.fullmatch(r'/social-media/[0-9a-f]{32}\.mp4',path):
             return self.file(social.uploads/path.rsplit('/',1)[1])
-        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js','/campaign-studio.js','/dependencies.js','/growth-lab.js'):
+        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js','/campaign-studio.js','/dependencies.js','/growth-lab.js','/production.js'):
             file=s.root/'web'/('index.html' if path=='/' else path[1:])
             return self.file(file)
         if re.fullmatch(r'/media/[0-9a-f]{32}\.(mp4|png)',path):
@@ -390,6 +404,27 @@ class Handler(BaseHTTPRequestHandler):
             if social and self.path.startswith('/api/social/'):
 
                 action=self.path.rsplit('/',1)[-1]
+                if action=='move-draft':return self.json(200,social.move_draft(data))
+                if action=='script-save':
+                    from production import script_values
+                    return self.json(201,social.save_production('scripts',dict(script_values(data),mode='edited')))
+                if action in ('script-write','strategy-plan'):
+                    from production import make_script,strategy
+                    with social.lock:profile=dict(social.brands[data.get('brand')])
+                    model=data.get('model','')
+                    if model and data.get('local_only_confirm') is not True:raise ValueError('Confirm Ollama cloud features are disabled.')
+                    if not social.ai_lock.acquire(blocking=False):raise ValueError('Another local writing task is running.')
+                    try:
+                        if action=='script-write':result=make_script(profile,data.get('topic'),data.get('facts'),data.get('cta'),model);kind='scripts'
+                        else:
+                            marketing=getattr(self.server,'marketing',None)
+                            result=strategy(profile,data.get('brand'),data.get('goal'),data.get('facts'),data.get('cta'),data.get('topic'),data.get('campaign',''),marketing.snapshot()['metrics'] if marketing else [],data.get('platforms'),model);kind='strategies'
+                    finally:social.ai_lock.release()
+                    return self.json(201,social.save_production(kind,result))
+                if action=='strategy-create':return self.json(201,{'posts':social.strategy_create(data)})
+                if action=='timeline-save':return self.json(201,social.save_timeline(data))
+                if action=='timeline-render':return self.json(201,{'asset':social.timeline_render(data)})
+                if action=='timed-voice':return self.json(201,social.timed_voice(data))
                 if action=='write':
                     if data.get('local_only_confirm') is not True:raise ValueError('Confirm Ollama cloud features are disabled.')
                     from writing import local_copy
@@ -436,6 +471,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(200,{'ok':True})
             if self.path=='/api/jobs': return self.json(201,{'job':s.submit(data)})
             if self.path=='/api/images':return self.json(201,{'job':s.submit_image(data)})
+            if self.path=='/api/images/batch':return self.json(201,{'jobs':s.submit_image_batch(data)})
             if self.path=='/api/cancel': s.cancel(data.get('id'));return self.json(200,{'ok':True})
             return self.json(404,{'error':'Not found.'})
         except (ValueError,TypeError,KeyError,AttributeError) as e: return self.json(400,{'error':str(e)})

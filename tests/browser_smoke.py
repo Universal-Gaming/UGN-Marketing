@@ -15,6 +15,7 @@ from test_preview9 import MAST,THREAD,TOKEN as TEXT_TOKEN
 from test_preview10 import FB,IG,TOKEN as META_TOKEN
 from test_preview11 import CFG as TIKTOK_CFG,TOKEN as TIKTOK_TOKEN
 from test_preview12 import LI,SLACK,TOKEN as LINKEDIN_TOKEN
+from test_preview14 import silent_speech
 
 ROOT=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as d:
@@ -28,7 +29,7 @@ with tempfile.TemporaryDirectory() as d:
     raw=video.read_bytes();key=manager.import_video(video.name,io.BytesIO(raw),len(raw))
     th=threading.Thread(target=server.serve_forever,daemon=True);th.start()
     try:
-        with patch('marketing.fetch_page',return_value=('https://example.com/',HTML,len(HTML))), patch('social.bluesky_session',return_value=SESSION), patch('social.telegram_credentials',return_value=CFG), patch('social.mastodon_credentials',return_value=MAST), patch('social.threads_credentials',return_value=THREAD), patch('social.facebook_credentials',return_value=FB), patch('social.instagram_credentials',return_value=IG), patch('social.tiktok_credentials',return_value=TIKTOK_CFG), patch('social.linkedin_credentials',return_value=LI), patch('narration.voices',return_value=['Example offline voice']), patch('publishers.bluesky_stats',return_value={'platform':'bluesky','id':URI,'url':'https://bsky.app/profile/'+DID+'/post/3abc123','counts':{'Likes':8,'Replies':None,'Reposts':2,'Quotes':0}}), sync_playwright() as pw:
+        with patch('marketing.fetch_page',return_value=('https://example.com/',HTML,len(HTML))), patch('social.bluesky_session',return_value=SESSION), patch('social.telegram_credentials',return_value=CFG), patch('social.mastodon_credentials',return_value=MAST), patch('social.threads_credentials',return_value=THREAD), patch('social.facebook_credentials',return_value=FB), patch('social.instagram_credentials',return_value=IG), patch('social.tiktok_credentials',return_value=TIKTOK_CFG), patch('social.linkedin_credentials',return_value=LI), patch('narration.voices',return_value=['Example offline voice']), patch('narration.synthesize',side_effect=silent_speech), patch('publishers.bluesky_stats',return_value={'platform':'bluesky','id':URI,'url':'https://bsky.app/profile/'+DID+'/post/3abc123','counts':{'Likes':8,'Replies':None,'Reposts':2,'Quotes':0}}), sync_playwright() as pw:
             browser=pw.chromium.launch(headless=True)
             page=browser.new_page(viewport={'width':1440,'height':900},accept_downloads=True)
             errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
@@ -176,6 +177,63 @@ with tempfile.TemporaryDirectory() as d:
             with page.expect_download() as result:page.locator('#batchDownload').click()
             import zipfile
             with zipfile.ZipFile(result.value.path()) as z:assert z.testzip() is None and len(z.namelist())==5
+            page.locator('[data-tab="production"]').first.click()
+            expect(page.locator('#prodBrand')).to_have_value(next(iter(manager.brands)))
+            page.locator('#prodTopic').fill('Production launch')
+            page.locator('#prodFacts').fill('An original community feature.')
+            page.locator('#prodCTA').fill('Join today')
+            page.locator('#prodWrite').click()
+            expect(page.locator('#prodScriptMessage')).to_contain_text('3 scenes')
+            expect(page.locator('#prodScenes textarea[aria-label="Scene narration"]')).to_have_count(3)
+            expect(page.locator('#prodGenerateImages')).to_be_disabled()
+            page.locator('#prodSaveScript').click()
+            expect(page.locator('#prodScriptMessage')).to_contain_text('Edited script saved')
+            page.locator('#prodRefreshVoices').click()
+            expect(page.locator('#prodVoice')).to_contain_text('Example offline voice')
+            page.locator('#prodVoiceConfirm').check()
+            page.locator('#prodVoiceRender').click()
+            expect(page.locator('#prodVoiceMessage')).to_contain_text('3 timed subtitles',timeout=30000)
+            with page.expect_download() as result:page.locator('#prodVoiceFiles').get_by_text('Download SRT').click()
+            assert '00:00:00,000 --> 00:00:00,500' in Path(result.value.path()).read_text()
+            page.locator('#prodTimelineTitle').fill('Timeline launch')
+            page.locator('#prodTimelineAspect').select_option('square')
+            page.locator('#prodTimelineClips [aria-label="Source clip"]').first.select_option(key)
+            page.locator('#prodTimelineClips [aria-label="Out seconds"]').first.fill('1.5')
+            page.locator('#prodAddClip').click()
+            page.locator('#prodTimelineClips [aria-label="Source clip"]').last.select_option(key)
+            page.locator('#prodTimelineClips [aria-label="In seconds"]').last.fill('1')
+            page.locator('#prodTimelineClips [aria-label="Out seconds"]').last.fill('2.5')
+            page.locator('#prodTimelineClips [aria-label="Speed"]').last.select_option('1.5')
+            page.locator('#prodTimelineClips [aria-label="Mute source audio"]').last.check()
+            page.locator('#prodSaveTimeline').click()
+            expect(page.locator('#prodTimelineMessage')).to_contain_text('Timeline saved')
+            page.once('dialog',lambda d:d.accept())
+            page.locator('#prodRenderTimeline').click()
+            expect(page.locator('#prodTimelineMessage')).to_contain_text('Originals preserved',timeout=90000)
+            page.locator('#prodStrategyGoal').fill('Invite players')
+            page.locator('#prodPlan').click()
+            expect(page.locator('#prodPlanResult')).to_contain_text('Day 7')
+            page.once('dialog',lambda d:d.accept())
+            page.locator('#prodCreateDrafts').click()
+            expect(page.locator('#prodStrategyMessage')).to_contain_text('7 manual drafts created')
+            new=[p for p in manager.posts if p.get('strategy_id')]
+            assert len(new)==7
+            page.locator('[data-tab="planner"]').first.click()
+            page.locator('#campaignFilter').select_option('all')
+            page.locator('#campaignGroupFilter').select_option('')
+            page.locator('#weekToday').click()
+            from datetime import datetime,timedelta
+            draft=new[0];old=draft['due']
+            target=(datetime.fromtimestamp(old)+timedelta(days=1)).date().isoformat()
+            if not page.locator('#weekGrid [data-date="'+target+'"]').count():page.locator('#weekNext').click()
+            handle=page.locator('[data-draft-id="'+draft['id']+'"]')
+            expect(handle).to_be_visible(timeout=15000)
+            # Browser drag event plus the real calendar drop handler and persisted server move.
+            dt=page.evaluate_handle('new DataTransfer()')
+            handle.dispatch_event('dragstart',{'dataTransfer':dt})
+            page.locator('#weekGrid [data-date="'+target+'"]').dispatch_event('drop',{'dataTransfer':dt})
+            expect(page.locator('#calendarMoveMessage')).to_contain_text('Draft moved')
+            assert manager.get(draft['id'])['due']!=old
             page.locator('[data-tab="system"]').first.click()
             expect(page.locator('#dependencyStatus')).to_contain_text('FFmpeg')
             page.locator('[data-tab="seo"]').first.click()
@@ -305,4 +363,4 @@ with tempfile.TemporaryDirectory() as d:
             browser.close()
     finally:
         s.stop=True;s.wake.set();manager.stop=True;manager.wake.set();server.shutdown();server.server_close();th.join()
-print('Browser smoke passed: reusable campaign template, Growth Lab assistant and hashtags, public-page comparison, real bulk MP4/PNG archive, monthly report export, LinkedIn and Slack mock connections, branded thumbnail PNG and persisted kit/logo, video effects, content ideas, weekly report export, onboarding starter campaign, TikTok mock connection, branded video bookends, performance comparison report, Facebook and Instagram connections, real template campaign creation, Mastodon and Threads connection, dependency status, campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')
+print('Browser smoke passed: production script and saved edits, guarded scene images, timed SRT/WAV, real timeline render, strategy draft creation, calendar drag and persisted move, reusable campaign template, Growth Lab assistant and hashtags, public-page comparison, real bulk MP4/PNG archive, monthly report export, LinkedIn and Slack mock connections, branded thumbnail PNG and persisted kit/logo, video effects, content ideas, weekly report export, onboarding starter campaign, TikTok mock connection, branded video bookends, performance comparison report, Facebook and Instagram connections, real template campaign creation, Mastodon and Threads connection, dependency status, campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')

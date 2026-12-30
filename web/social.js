@@ -137,12 +137,21 @@ function renderMetrics(){
  $('socialMetrics').replaceChildren();
  for(const [label,n] of metrics){const c=E('div','metriccard');c.append(E('span','',label),E('strong','',n));$('socialMetrics').append(c);}
 }
+let draggingDraft=null;
+async function moveDraft(p,key){
+ const date=new Date(p.due*1000),parts=key.split('-').map(Number);
+ if(parts.length!==3||parts.some(n=>!Number.isFinite(n)))return;
+ date.setFullYear(parts[0],parts[1]-1,parts[2]);const due=date.getTime()/1000;
+ if(due===p.due)return;
+ try{await action('move-draft',{id:p.id,expected_due:p.due,due});$('calendarMoveMessage').textContent='Draft moved to '+date.toLocaleString()+'. Review before scheduling.';await refresh(true);}catch(e){$('calendarMoveMessage').textContent=e.message;}
+}
 function renderWeek(){
  const grid=$('weekGrid');grid.replaceChildren();const end=new Date(weekStart);end.setDate(end.getDate()+6);
  $('weekLabel').textContent=weekStart.toLocaleDateString([],{month:'short',day:'numeric'})+' – '+end.toLocaleDateString([],{month:'short',day:'numeric'});
  const today=dayKey(new Date());
  for(let n=0;n<7;n++){const d=new Date(weekStart);d.setDate(d.getDate()+n);const key=dayKey(d);const count=state.posts.filter(p=>dayKey(new Date(p.due*1000))===key).length;
   const b=button('',()=>{selectedDay=selectedDay===key?'':key;renderWeek();renderList();},'day'+(key===today?' today':'')+(key===selectedDay?' active':''));
+  b.dataset.date=key;b.addEventListener('dragover',e=>{if(draggingDraft){e.preventDefault();e.dataTransfer.dropEffect='move';b.classList.add('drop-ready');}});b.addEventListener('dragleave',()=>b.classList.remove('drop-ready'));b.addEventListener('drop',e=>{e.preventDefault();b.classList.remove('drop-ready');const p=draggingDraft;draggingDraft=null;if(p&&e.dataTransfer.getData('text/plain')===p.id)moveDraft(p,key);});
   b.setAttribute('aria-label',d.toDateString()+', '+count+' campaigns');b.append(E('small','',d.toLocaleDateString([],{weekday:'short'})),E('strong','',d.getDate()),E('div','daycount',count?count+' '+(count===1?'campaign':'campaigns'):'—'));grid.append(b);
  }
 }
@@ -181,6 +190,8 @@ function campaignCard(p){
  body.append(targets);
  const controls=E('div','campaign-actions');
  if(allDraft){
+  const handle=E('span','drag-handle','Drag to calendar');handle.draggable=true;handle.dataset.draftId=p.id;handle.addEventListener('dragstart',e=>{draggingDraft=p;e.dataTransfer.setData('text/plain',p.id);e.dataTransfer.effectAllowed='move';});handle.addEventListener('dragend',()=>{draggingDraft=null;document.querySelectorAll('.drop-ready').forEach(n=>n.classList.remove('drop-ready'));});head.append(handle);
+  const picker=E('input');picker.type='date';picker.value=dayKey(new Date(p.due*1000));picker.setAttribute('aria-label','Move draft to local date');controls.append(picker,button('Move date',()=>moveDraft(p,picker.value)));
   controls.append(button('Edit',()=>edit(p)));
   controls.append(button('Review & schedule',()=>{
    const auto=p.targets.filter(t=>t.mode==='auto').map(t=>state.platforms[t.platform].name+(t.platform==='telegram'?' — '+(state.telegram_destinations?.[p.brand]||'Not connected'):['mastodon','threads','facebook','instagram','tiktok','linkedin','slack'].includes(t.platform)?' — '+(state.text_destinations?.[p.brand]?.[t.platform]||'Not connected'):'')).join(', ');

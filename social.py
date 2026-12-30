@@ -80,7 +80,7 @@ class SocialManager:
         for p in (self.uploads,self.exports,self.private,self.narrations):p.mkdir(exist_ok=True)
         self.lock=threading.RLock();self.montage_lock=threading.Lock();self.review_key=secrets.token_bytes(32);self.ai_lock=threading.Lock();self.wake=threading.Event();self.stop=False
         saved=json.loads(self.db.read_text(encoding='utf-8')) if self.db.exists() else {'posts':[],'assets':[]}
-        self.posts=saved['posts'];self.assets=saved['assets'];self.brands=load_profiles(self.data)
+        self.posts=saved['posts'];self.assets=saved['assets'];self.production=saved.get('production',{'scripts':[],'timelines':[],'strategies':[]});self.brands=load_profiles(self.data);self.production.setdefault('voiceovers',[])
         for p in self.posts:
             for t in p['targets']:
                 if t['status']=='sending':t.update(status='needs_review',detail='Interrupted during upload. Check the destination before retrying.')
@@ -106,7 +106,7 @@ class SocialManager:
 
     def save(self):
         tmp=self.db.with_suffix('.tmp')
-        tmp.write_text(json.dumps({'posts':self.posts,'assets':self.assets},ensure_ascii=False,indent=2),encoding='utf-8');tmp.replace(self.db)
+        tmp.write_text(json.dumps({'posts':self.posts,'assets':self.assets,'production':self.production},ensure_ascii=False,indent=2),encoding='utf-8');tmp.replace(self.db)
 
     def get(self,id):
         p=next((p for p in self.posts if p['id']==id),None)
@@ -186,6 +186,98 @@ class SocialManager:
         with self.lock:t.update(update);self.save()
         if update['status']!='manual_ready':raise ValueError(update['detail'])
         return receipt
+
+    def move_draft(self,data):
+        due=data.get('due');expected=data.get('expected_due')
+        if type(due) not in (int,float) or not math.isfinite(due) or not time.time()-60<=due<4102444800 or type(expected) not in (int,float):raise ValueError('Choose a future draft date.')
+        with self.lock:
+            p=self.get(data.get('id'))
+            if p['due']!=expected or any(t['status']!='draft' for t in p['targets']):raise ValueError('Draft changed or was scheduled. Refresh before moving it.')
+            p.update(due=float(due),updated=time.time());self.save()
+            return copy.deepcopy(p)
+
+    def production_snapshot(self):
+        with self.lock:return copy.deepcopy(self.production)
+
+    def save_production(self,kind,values):
+        with self.lock:
+            entry=dict(values,id=new_id(),created=time.time())
+            self.production[kind]=[entry,*self.production[kind]][:30];self.save()
+            return copy.deepcopy(entry)
+
+    def strategy_create(self,data):
+        from campaigns import brief_drafts
+        if data.get('confirm') is not True:raise ValueError('Confirm draft-only strategy creation.')
+        with self.lock:
+            plan=next((p for p in self.production['strategies'] if p['id']==data.get('id')),None)
+            if not plan:raise ValueError('Choose a saved strategy.')
+            if any(p.get('strategy_id')==plan['id'] for p in self.posts):raise ValueError('Drafts already exist for this strategy.')
+            created=brief_drafts(dict(plan,start=time.time()+3600),self.brands,PLATFORMS,validate)
+            for p in created:p['strategy_id']=plan['id']
+            self.posts.extend(created);self.save()
+            return copy.deepcopy(created)
+
+    def save_timeline(self,data):
+        from timeline import timeline_values
+        values=timeline_values(data)
+        with self.lock:
+            if any(not self.asset_path(c['asset']) for c in values['clips']):raise ValueError('Choose available source videos.')
+        return self.save_production('timelines',values)
+
+    def timeline_render(self,data):
+        from timeline import timeline_values,render_timeline
+        values=timeline_values(data)
+        if data.get('confirm') is not True:raise ValueError('Confirm local timeline render.')
+        with self.lock:
+            sources=[self.asset_path(c['asset']) for c in values['clips']]
+            ids=[c['asset'] for c in values['clips']]
+            synthetic=any(i.startswith('g:') or any(a.get('synthetic') for a in self.assets if 'u:'+a['id']==i) for i in ids)
+        if any(not p or p.stat().st_size>MAX_VIDEO for p in sources):raise ValueError('Every clip must be an available MP4 under 100 MiB.')
+        if not self.montage_lock.acquire(blocking=False):raise ValueError('Another media edit is running.')
+        nid=new_id();dest=self.uploads/(nid+'.mp4')
+        try:
+            with tempfile.TemporaryDirectory(dir=self.uploads) as tmp:
+                out=Path(tmp)/'timeline.mp4';render_timeline(values,sources,out)
+                if not out.is_file() or not 0<out.stat().st_size<=MAX_VIDEO:raise ValueError('Timeline output exceeds 100 MiB or is empty.')
+                out.replace(dest)
+            with self.lock:self.assets.append({'id':nid,'name':values['title'],'size':dest.stat().st_size,'created':time.time(),'synthetic':synthetic,'type':'Timeline MP4'});self.save()
+            return 'u:'+nid
+        finally:self.montage_lock.release()
+
+    def timed_voice(self,data):
+        from production import timed_voice
+        from narration import mux
+        from dependencies import ffmpeg_path
+        if data.get('confirm') is not True:raise ValueError('Confirm local voiceover rendering.')
+        mode=data.get('mode','audio')
+        if mode not in ('audio','video','captioned'):raise ValueError('Choose voiceover output.')
+        src=None
+        if mode!='audio':
+            with self.lock:src=self.asset_path(data.get('asset'))
+            if not src or src.stat().st_size>MAX_VIDEO:raise ValueError('Choose a saved video under 100 MiB.')
+            if data.get('replace_audio') is not True:raise ValueError('Confirm the original audio will be replaced in the new copy.')
+        if not self.montage_lock.acquire(blocking=False):raise ValueError('Another media edit is running.')
+        nid=new_id();voicefile=self.narrations/(nid+'.wav');subsfile=self.narrations/(nid+'.srt');dest=self.uploads/(nid+'.mp4')
+        try:
+            with tempfile.TemporaryDirectory(dir=self.narrations) as work:
+                folder=Path(work);wav,subs,cues,duration=timed_voice(data.get('scenes'),data.get('voice',''),data.get('rate',0),folder)
+                if src:
+                    out=folder/'narrated.mp4';mux(src,wav,out,duration)
+                    if mode=='captioned':
+                        final=folder/'captioned.mp4'
+                        subprocess.run([ffmpeg_path(),'-hide_banner','-loglevel','error','-nostdin','-y','-i',str(out.resolve()),'-map','0:v:0','-map','0:a:0?','-vf','subtitles=narration.srt','-c:v','libx264','-threads','2','-preset','fast','-crf','23','-pix_fmt','yuv420p','-c:a','copy','-movflags','+faststart',str(final.resolve())],cwd=folder,check=True,timeout=600)
+                        out=final
+                    if not out.is_file() or not 0<out.stat().st_size<=MAX_VIDEO:raise ValueError('Voiceover video exceeds 100 MiB or is empty.')
+                    out.replace(dest)
+                wav.replace(voicefile);subs.replace(subsfile)
+            result={'wav':'/narration/'+nid+'.wav','srt':'/narration/'+nid+'.srt','cues':cues,'duration':duration}
+            if src:
+                with self.lock:self.assets.append({'id':nid,'name':'Script voiceover','size':dest.stat().st_size,'created':time.time(),'synthetic':True,'type':'Timed voiceover MP4'});self.save()
+                result['asset']='u:'+nid
+            self.save_production('voiceovers',result)
+            return result
+        except (OSError,subprocess.SubprocessError):raise ValueError('Local voiceover render failed. Check Windows speech and FFmpeg.') from None
+        finally:self.montage_lock.release()
 
     def creative_batches(self):
         result=[]
