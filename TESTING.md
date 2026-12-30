@@ -1,3 +1,6 @@
+# Preview 23 standalone executable
+The Windows build compiles a native-launchable x64 .NET Framework executable embedding the verified portable ZIP. EXE smoke checks extraction, startup with bundled Python, Preview 23 UI, local profile persistence and independent fresh installations. No signature, GPU inference or external social publishing verification is claimed.
+
 # Preview 23 verification
 Preview 23 tests competitor repeat-scan changes and unavailable pages, signed editorial calendar approval and replay rejection, exact-cent budget allocation, community-scoped creative comparison and evidence thresholds, closed-period report deduplication and missing optional metrics, actual motion graphics rendering with original audio and source media preserved, read-only recovery diagnostics, and archive verification plus automation reset on restore. Browser smoke exercises the Marketing Intelligence interface end to end. External public-page fetches and Ollama outputs are mocked; no live publishing, ad spending, GPU inference or live Ollama inference is tested.
 

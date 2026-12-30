@@ -31,3 +31,13 @@ jobs:
           name: UGN-Marketing-Preview-23-Windows-x64
           path: dist/UGN-Marketing-Preview-23-Windows-x64.zip
           if-no-files-found: error
+
+      - shell: pwsh
+        run: ./packaging/build-exe.ps1
+      - shell: pwsh
+        run: ./packaging/test-exe.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UGN-Marketing-Preview-23-Windows-x64-EXE
+          path: dist/UGN-Marketing-Preview-23-Windows-x64.exe
+          if-no-files-found: error

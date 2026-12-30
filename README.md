@@ -3,6 +3,9 @@
 
 A free, Windows-first, local-first marketing workstation combining the original UGN AI Video Generator and Social Media Manager. No UGN account, subscription, hosted server, telemetry, or shared community database. Each ZIP starts with zero communities, zero campaigns and zero credentials. Extract every release into its own writable folder; do not overwrite an earlier release if you want a fresh start.
 
+## Windows single-file EXE (Preview 23)
+Download the Windows x64 EXE into its own writable folder and double-click it. It is a compiled portable launcher with the verified Preview 23 ZIP and Python/Pillow runtime embedded. First launch extracts locally into a sibling folder named after the executable with a `-files` suffix and opens the private loopback browser UI. Keep the console open; Ctrl+C closes the workstation. A second copy in a separate folder starts fresh; relaunching from the same location preserves local data. Windows 10/11 x64 with the standard .NET Framework 4.x runtime is required. No external Python install is needed for basic management. The EXE is unsigned; Windows SmartScreen may identify it as an unrecognized application. Optional FFmpeg, GPU engine, and models are installed separately with approval. Run the existing backup/restore or optional video setup launchers from the extracted folder; use `--video` after installing the engine. No cloud backend or administrator installation.
+
 ## Start
 1. Extract this entire ZIP, e.g. to `D:\UGN-Marketing-P3`.
 2. Double-click **First Run Setup.cmd** for the optional Python 3.12 x64 setup (uses Windows Package Manager if Python is missing; internet required). Alternatively install Python 3.12 from python.org with its launcher.
@@ -10,7 +13,7 @@ A free, Windows-first, local-first marketing workstation combining the original 
 4. Create a community profile (name and description; optional website, community link, hashtags and video prompt).
 5. Create a campaign from the profile or open Planner. Generate a template, edit it, choose destinations, attach an MP4 if desired, and save a draft. Review & schedule when ready.
 
-The portable Windows ZIP includes Python 3.12 for the basic manager; simply run the launcher. The separate source ZIP requires Python 3.12. Neither is a compiled desktop EXE. Mac/Linux users may try `python3 launch.py --ui-only`; Windows is the target. Every extract has separate storage. You can run manager-only copies independently; the GPU engine uses one fixed local port, so only one video engine can run at a time.
+The portable Windows ZIP includes Python 3.12 for the basic manager; simply run the launcher. The separate source ZIP requires Python 3.12. The ZIP itself is not a compiled desktop EXE; a separate self-extracting Windows launcher is provided. Mac/Linux users may try `python3 launch.py --ui-only`; Windows is the target. Every extract has separate storage. You can run manager-only copies independently; the GPU engine uses one fixed local port, so only one video engine can run at a time.
 
 ## Marketing tools
 - SEO: audit one public HTML page on demand. Checks HTTPS, title, description, heading structure, canonical hint, robots meta, viewport, Open Graph, alt attributes and language. The checklist score is not a search-engine ranking or an indexing report. JavaScript pages are not rendered. History and downloadable JSON reports stay local.
