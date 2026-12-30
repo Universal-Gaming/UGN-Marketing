@@ -13,7 +13,7 @@ function Start-App($dir) {
   $url=$null
   for($i=0;$i -lt 300;$i++){
     if($p.HasExited){throw "EXE exited: $(Get-Content $err -Raw)"}
-    if(Test-Path $out){$m=[regex]::Match((Get-Content $out -Raw),'http://127\.0\.0\.1:\d+');if($m.Success){$url=$m.Value;break}}
+    if(Test-Path $out){$outputText=Get-Content $out -Raw;if(![string]::IsNullOrEmpty($outputText)){$m=[regex]::Match($outputText,'http://127\.0\.0\.1:\d+');if($m.Success){$url=$m.Value;break}}}
     Start-Sleep -Milliseconds 250
   }
   if(!$url){throw 'EXE did not print startup URL'}
