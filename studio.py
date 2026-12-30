@@ -354,6 +354,11 @@ class Handler(BaseHTTPRequestHandler):
                 if action=='profile':return self.json(201,{'brand':social.add_profile(data)})
                 if action=='profile-update':social.update_profile(data.get('id'),data);return self.json(200,{'ok':True})
                 if action=='draft':return self.json(201,{'post':social.save_draft(data)})
+                if action=='trim-video':return self.json(201,{'asset':social.trim_video(data)})
+                if action=='media-review':
+                    ticket,items,skipped=social.media_review(data.get('group'),data.get('asset'))
+                    return self.json(200,{'ticket':ticket,'items':items,'skipped':skipped})
+                if action=='media-attach':return self.json(200,{'count':social.media_attach(data.get('group'),data.get('asset'),data.get('ticket'),data.get('confirm'))})
                 if action=='narration':return self.json(201,social.narration(data))
                 if action=='captions-srt':
                     from captions import srt

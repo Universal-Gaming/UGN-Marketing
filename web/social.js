@@ -70,12 +70,13 @@ $('burnCaptions').onclick=async()=>{const b=$('burnCaptions');b.disabled=true;$(
 $('refreshVoices').onclick=async()=>{try{const r=await response(await fetch('/api/social/voices'));const v=$('narrationVoice');v.replaceChildren(option('Default Windows voice',''),...r.voices.map(v=>option(v,v)));$('narrationMessage').textContent=r.voices.length?r.voices.length+' installed voices found.':'No Windows desktop voices detected.';}catch(e){$('narrationMessage').textContent=e.message;}};
 async function createNarration(mode){$('narrationWav').disabled=true;$('narrationVideo').disabled=true;$('narrationMessage').textContent='Generating local speech…';$('narrationDownload').hidden=true;try{const d=await action('narration',{mode,asset:$('campaignAsset').value,text:$('narrationText').value,voice:$('narrationVoice').value,rate:Number($('narrationRate').value)});if(d.asset){await refresh(true);$('campaignAsset').value=d.asset;setAssetPreview();}else{$('narrationDownload').href=d.url;$('narrationDownload').hidden=false;}$('narrationMessage').textContent='Narration ready ('+d.duration.toFixed(1)+' seconds).';}catch(e){$('narrationMessage').textContent=e.message;}finally{$('narrationWav').disabled=false;$('narrationVideo').disabled=!$('campaignAsset').value;}}
 $('narrationWav').onclick=()=>createNarration('wav');$('narrationVideo').onclick=()=>{if(confirm('Replace the selected video audio in a separate copy? The original is preserved.'))createNarration('video');};
+$('trimVideo').onclick=async()=>{const b=$('trimVideo');b.disabled=true;$('trimMessage').textContent='Trimming locally…';try{const d=await action('trim-video',{asset:$('campaignAsset').value,start:$('trimStart').valueAsNumber,end:$('trimEnd').valueAsNumber,fade:Number($('trimFade').value)});await refresh(true);$('campaignAsset').value=d.asset;setAssetPreview();$('trimMessage').textContent='Trimmed video selected. Original preserved.';}catch(e){$('trimMessage').textContent=e.message;}finally{b.disabled=false;}};
 function setAssetPreview(){
  const id=$('campaignAsset').value,a=state?.assets.find(x=>x.id===id),v=$('assetPreview');
  if(a){v.hidden=false;if(v.getAttribute('src')!==a.url)v.src=a.url;$('autoRender').checked=false;if(a.id.startsWith('g:'))$('ytSynthetic').checked=true;}
  else{v.hidden=true;v.removeAttribute('src');}
  const dl=$('downloadAsset');dl.hidden=!a;if(a){dl.href=a.url;dl.download=(a.name.replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,80)||'ugn-video')+'.mp4';}else dl.removeAttribute('href');
- $('autoPromptBox').hidden=!$('autoRender').checked;$('reformatBox').hidden=!a;$('burnCaptions').disabled=!a;$('narrationVideo').disabled=!a;
+ $('autoPromptBox').hidden=!$('autoRender').checked;$('reformatBox').hidden=!a;$('trimBox').hidden=!a;$('burnCaptions').disabled=!a;$('narrationVideo').disabled=!a;
 }
 $('campaignAsset').addEventListener('change',setAssetPreview);
 $('reformatAsset').addEventListener('click',async()=>{

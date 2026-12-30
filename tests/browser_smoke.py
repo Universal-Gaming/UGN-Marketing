@@ -1,5 +1,5 @@
 """Browser smoke test run on CI against the actual local UI."""
-import shutil,sys,tempfile,threading
+import io,shutil,subprocess,sys,tempfile,threading
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -18,6 +18,10 @@ with tempfile.TemporaryDirectory() as d:
     s=Studio(root,root/'comfy',False)
     server=ThreadingHTTPServer(('127.0.0.1',0),Handler);server.studio=s
     manager=SocialManager(s,False);server.social=manager;server.marketing=Marketing(s.data);server.storyboards=Storyboards(manager,False)
+    from narration import ffmpeg_path
+    video=root/'fixture.mp4'
+    subprocess.run([ffmpeg_path(),'-hide_banner','-loglevel','error','-y','-f','lavfi','-i','color=c=purple:s=160x120:r=24','-t','3','-c:v','libx264','-pix_fmt','yuv420p',str(video)],check=True)
+    raw=video.read_bytes();key=manager.import_video(video.name,io.BytesIO(raw),len(raw))
     th=threading.Thread(target=server.serve_forever,daemon=True);th.start()
     try:
         with patch('marketing.fetch_page',return_value=('https://example.com/',HTML,len(HTML))), patch('social.bluesky_session',return_value=SESSION), patch('social.telegram_credentials',return_value=CFG), patch('narration.voices',return_value=['Example offline voice']), patch('publishers.bluesky_stats',return_value={'platform':'bluesky','id':URI,'url':'https://bsky.app/profile/'+DID+'/post/3abc123','counts':{'Likes':8,'Replies':None,'Reposts':2,'Quotes':0}}), sync_playwright() as pw:
@@ -41,6 +45,16 @@ with tempfile.TemporaryDirectory() as d:
             expect(page.locator('#briefMessage')).to_contain_text('3 drafts created')
             expect(page.locator('#groupReports')).to_contain_text('Season Launch')
             expect(page.locator('#groupReports')).to_contain_text('draft 3')
+            page.locator('#groupReports').get_by_role('button',name='Attach video to empty drafts').click()
+            page.locator('#mediaAsset').select_option(key)
+            page.locator('#mediaCheck').click()
+            expect(page.locator('#mediaMessage')).to_contain_text('3 eligible drafts')
+            expect(page.locator('#mediaApply')).to_be_disabled()
+            page.locator('#mediaConfirm').check()
+            page.locator('#mediaApply').click()
+            expect(page.locator('#mediaMessage')).to_contain_text('3 drafts updated')
+            page.locator('#mediaClose').click()
+            expect(page.locator('#groupReports')).to_contain_text('3 with video')
             page.locator('#groupReports').get_by_role('button',name='Review remaining drafts').click()
             expect(page.locator('#bulkDialog')).to_be_visible()
             expect(page.locator('#bulkItems')).to_contain_text('manual reminder')
@@ -101,6 +115,13 @@ with tempfile.TemporaryDirectory() as d:
             page.locator('#watchList').get_by_role('button',name='Remove monitor').click()
             expect(page.locator('#watchList')).to_contain_text('No monitored posts yet')
             page.locator('[data-tab="planner"]').first.click()
+            page.locator('#campaignAsset').select_option(key)
+            page.locator('#trimBox summary').click()
+            page.locator('#trimEnd').fill('2')
+            page.locator('#trimFade').select_option('0.25')
+            page.locator('#trimVideo').click()
+            expect(page.locator('#trimMessage')).to_contain_text('Original preserved',timeout=60000)
+            page.locator('#campaignAsset').select_option('')
             page.locator('#narrationBox summary').click()
             page.locator('#refreshVoices').click()
             expect(page.locator('#narrationVoice')).to_contain_text('Example offline voice')
@@ -139,4 +160,4 @@ with tempfile.TemporaryDirectory() as d:
             browser.close()
     finally:
         s.stop=True;s.wake.set();manager.stop=True;manager.wake.set();server.shutdown();server.server_close();th.join()
-print('Browser smoke passed: community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')
+print('Browser smoke passed: campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')

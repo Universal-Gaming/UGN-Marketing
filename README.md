@@ -1,4 +1,4 @@
-# UGN Marketing — Community Preview 7
+# UGN Marketing — Community Preview 8
 **UGN Studios · Create. Promote. Grow.**
 
 A free, Windows-first, local-first marketing workstation combining the original UGN AI Video Generator and Social Media Manager. No UGN account, subscription, hosted server, telemetry, or shared community database. Each ZIP starts with zero communities, zero campaigns and zero credentials. Extract every release into its own writable folder; do not overwrite an earlier release if you want a fresh start.
@@ -17,6 +17,7 @@ The portable Windows ZIP includes Python 3.12 for the basic manager; simply run 
 - Campaign link builder: generate UTM-tagged URLs without removing unrelated query parameters or fragments. Existing analytics must be configured separately to measure visits.
 - Analytics: record daily campaign/platform measurements or import a CSV using the supplied template. Identical date/platform/campaign records are replaced, so repeated imports do not double-count. Filter, compare impressions, calculate CTR/engagement rate and export CSV. No invented counts and no automatic platform analytics API.
 - Graphics Studio: choose landscape, square or vertical PNG artwork; customize text, theme and optional local background. Text/theme settings are stored in the installation. The optional background is session-only; download your PNG before closing. This is a template designer, not AI image generation. Upload artwork directly to your chosen platform.
+- **Preview 8:** Non-destructive MP4 trim with optional video/audio edge fades; reuse a finished promo across empty campaign drafts after an exact review. Existing/planned media, incompatible automatic destinations and non-drafts are skipped. No automatic scheduling or publishing.
 - **Preview 7:** Telegram owned broadcast channel integration using a BotFather token, administrator post permission verification and exact numeric channel binding. Text or MP4 up to the app’s 20 MiB cap; captions limited to 1024 characters. No direct messages or recipient discovery. Failed/uncertain posts require review.
 - **Preview 7:** Windows-installed desktop speech voices generate offline WAV narration or replace the audio in a separate MP4 copy. Requires a compatible installed voice; video mux requires FFmpeg and narration must fit the video. No voice cloning, cloud TTS or added music.
 - **Preview 7:** descriptive campaign recommendations from manually entered/imported metrics; compares recorded CTR only with at least two platforms each with 100 measured impressions and consistent counts. No inferred attribution, forecasts, or fake data.

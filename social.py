@@ -206,6 +206,25 @@ class SocialManager:
             return 'u:'+id
         finally:tmp.unlink(missing_ok=True)
 
+    def trim_video(self,data):
+        from videoedit import trim,trim_settings
+        trim_settings(data)
+        asset=data.get('asset')
+        with self.lock:
+            src=self.asset_path(asset)
+            synthetic=bool(asset and (asset.startswith('g:') or any(a.get('synthetic') for a in self.assets if 'u:'+a['id']==asset)))
+        if not src or src.stat().st_size>MAX_VIDEO:raise ValueError('Choose an available MP4 under 100 MiB.')
+        if not self.montage_lock.acquire(blocking=False):raise ValueError('Another media edit is in progress.')
+        id=new_id();tmp=self.uploads/(id+'.part.mp4');dest=self.uploads/(id+'.mp4')
+        try:
+            trim(src,tmp,data)
+            if not tmp.is_file() or not 0<tmp.stat().st_size<=MAX_VIDEO:raise ValueError('Trimmed video is empty or exceeds 100 MiB.')
+            tmp.replace(dest)
+            with self.lock:
+                self.assets.append({'id':id,'name':'Trimmed promo','size':dest.stat().st_size,'created':time.time(),'synthetic':synthetic,'type':'Trimmed MP4'});self.save()
+            return 'u:'+id
+        finally:tmp.unlink(missing_ok=True);self.montage_lock.release()
+
     def reformat(self,asset,aspect):
         """Create a separate padded video asset; never overwrite the source."""
         sizes={'vertical':(1080,1920),'wide':(1920,1080),'square':(1080,1080)}
@@ -335,6 +354,37 @@ class SocialManager:
     def schedule(self,id,confirm):
         if confirm is not True:raise ValueError('Explicit scheduling approval is required.')
         with self.lock:self.apply_schedule([self.prepare_schedule(self.get(id))])
+
+    def media_review(self,group,asset):
+        if not isinstance(group,str) or not ID.fullmatch(group):raise ValueError('Choose a campaign group.')
+        if not isinstance(asset,str) or not asset:raise ValueError('Choose a video.')
+        with self.lock:
+            source=self.asset_path(asset)
+            if not source or source.stat().st_size>MAX_VIDEO:raise ValueError('Choose an available MP4 under 100 MiB.')
+            drafts=[];skipped=[]
+            for p in self.posts:
+                if p.get('group_id')!=group:continue
+                reason=''
+                if any(t['status']!='draft' for t in p['targets']):reason='Not an editable draft'
+                elif p['asset'] or p['render']:reason='Existing or planned video'
+                elif any(t['mode']=='auto' and (t['platform']=='bluesky' or t['platform']=='discord' and source.stat().st_size>8*1024*1024 or t['platform']=='telegram' and source.stat().st_size>20*1024*1024) for t in p['targets']):reason='Incompatible automatic destination'
+                if reason:skipped.append({'title':p['title'],'reason':reason})
+                else:drafts.append(p)
+            if not drafts or len(drafts)>14:raise ValueError('No eligible empty drafts (maximum 14). Existing media and incompatible destinations are protected.')
+            stat=source.stat()
+            ticket=hmac.new(self.review_key,json.dumps([group,asset,stat.st_size,stat.st_mtime_ns,drafts,skipped],sort_keys=True,ensure_ascii=False).encode(),hashlib.sha256).hexdigest()
+            return ticket,[{'id':p['id'],'title':p['title'],'due':p['due']} for p in drafts],skipped
+
+    def media_attach(self,group,asset,ticket,confirm):
+        if confirm is not True or not isinstance(ticket,str):raise ValueError('Review and approve the media attachment.')
+        with self.lock:
+            expected,items,_=self.media_review(group,asset)
+            if not hmac.compare_digest(ticket,expected):raise ValueError('Drafts or media changed. Open a new attachment review.')
+            synthetic=asset.startswith('g:') or any(a.get('synthetic') for a in self.assets if 'u:'+a['id']==asset)
+            for item in items:
+                p=self.get(item['id']);p.update(asset=asset,render=False,updated=time.time(),synthetic=bool(p['synthetic'] or synthetic))
+            self.save()
+            return len(items)
 
     def bulk_review(self,group):
         if not isinstance(group,str) or not ID.fullmatch(group):raise ValueError('Choose a campaign group.')
