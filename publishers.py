@@ -1,6 +1,7 @@
 """Official API clients. No scraping, login automation, or paid providers."""
 import base64, hashlib, json, re, secrets, urllib.request, urllib.parse, urllib.error, os
 from pathlib import Path
+from credentials import private_write,private_read
 
 class PublishRejected(Exception):
     """No confirmed publication; user must review before retrying."""
@@ -56,17 +57,6 @@ def discord_publish(webhook,caption,media):
     guild=str(result.get('guild_id',''))
     message_url=f'https://discord.com/channels/{guild}/{channel}/{message}' if guild.isdigit() and channel.isdigit() and message.isdigit() else ''
     return {'id':message,'url':message_url,'detail':'Discord message confirmed'}
-
-def private_write(path,data):
-    path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
-    try:os.chmod(path.parent,0o700)
-    except OSError:pass
-    tmp=path.with_suffix('.tmp')
-    with open(tmp,'w',encoding='utf-8') as f:
-        try:os.chmod(tmp,0o600)
-        except OSError:pass
-        json.dump(data,f,indent=2)
-    tmp.replace(path)
 
 def refresh_google(token):
     params={'client_id':token['client_id'],'client_secret':token.get('client_secret',''),'refresh_token':token['refresh_token'],'grant_type':'refresh_token'}

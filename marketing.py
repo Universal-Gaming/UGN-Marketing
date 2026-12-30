@@ -1,6 +1,6 @@
 """Local marketing reports, public HTML checks, and campaign tracking."""
 from __future__ import annotations
-import copy,csv,datetime as dt,http.client,io,ipaddress,json,socket,ssl,threading
+import copy,csv,datetime as dt,http.client,io,ipaddress,json,socket,ssl,threading,time,uuid
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit,urljoin,urlunsplit,parse_qsl,urlencode
@@ -148,13 +148,14 @@ class Marketing:
     def __init__(self,data):
         self.path=Path(data)/'marketing.json';self.lock=threading.RLock();self.auditing=threading.Lock()
         self.state=json.loads(self.path.read_text(encoding='utf-8')) if self.path.exists() else {'audits':[],'metrics':[],'links':[]}
-        self.state.setdefault('design',{});self.state.setdefault('public_stats',[])
+        self.state.setdefault('design',{});self.state.setdefault('public_stats',[]);self.state.setdefault('watches',[])
+        self.watch_stop=threading.Event();self.watch_lock=threading.Lock()
         self.stats_key_path=Path(data)/'private'/'youtube-stats.json'
     def save(self):
         tmp=self.path.with_suffix('.tmp');tmp.write_text(json.dumps(self.state,ensure_ascii=False,indent=2),encoding='utf-8');tmp.replace(self.path)
     def snapshot(self):
         with self.lock:
-            state=copy.deepcopy(self.state);state['youtube_stats_key_saved']=self.stats_key_path.is_file();return state
+            state=copy.deepcopy(self.state);state['youtube_stats_key_saved']=bool(self.stats_key());return state
     def run_audit(self,url):
         if not self.auditing.acquire(blocking=False):raise ValueError('Another page audit is running.')
         try:result=audit(url)
@@ -192,7 +193,7 @@ class Marketing:
         try:
             if platform=='youtube':
                 key=data.get('key','')
-                if not key and self.stats_key_path.is_file():key=json.loads(self.stats_key_path.read_text(encoding='utf-8')).get('key','')
+                if not key:key=self.stats_key()
                 result=youtube_stats(data.get('url'),key)
                 if data.get('remember') is True:private_write(self.stats_key_path,{'key':key})
             elif platform=='bluesky':result=bluesky_stats(data.get('url'))
@@ -202,6 +203,57 @@ class Marketing:
         with self.lock:
             self.state['public_stats']=[result,*self.state['public_stats']][:500];self.save()
         return result
+    def stats_key(self):
+        from credentials import private_read
+        try:return private_read(self.stats_key_path).get('key','')
+        except (OSError,ValueError,KeyError,TypeError):return ''
+    def add_watch(self,data):
+        hours=data.get('hours')
+        if type(hours)!=int or hours not in (1,6,12,24):raise ValueError('Select a valid monitoring interval.')
+        platform=data.get('platform')
+        if platform=='youtube' and not self.stats_key():raise ValueError('Fetch YouTube statistics with Remember key first.')
+        # Monitor only a post already fetched by the user; canonical URL comes from that snapshot.
+        with self.lock:
+            found=next((s for s in self.state['public_stats'] if s['platform']==platform and s['id']==data.get('id')),None)
+            if not found:raise ValueError('Fetch this public post first.')
+            watches=self.state['watches']
+            if any(w['platform']==platform and w['post_id']==found['id'] for w in watches):raise ValueError('This post is already monitored.')
+            if len(watches)>=25:raise ValueError('Maximum 25 monitored posts.')
+            watches.append(dict(id=uuid.uuid4().hex,post_id=found['id'],platform=platform,url=found['url'],label=found['label'],hours=hours,enabled=True,next_at=time.time()+hours*3600,last_attempt=None,last_error=''))
+            self.save()
+    def manage_watch(self,data):
+        action=data.get('action')
+        if action not in ('pause','resume','remove'):raise ValueError('Unknown monitoring action.')
+        with self.lock:
+            w=next((w for w in self.state['watches'] if w['id']==data.get('id')),None)
+            if w is None:raise ValueError('Unknown monitored post.')
+            if action=='remove':self.state['watches'].remove(w)
+            else:
+                w['enabled']=action=='resume'
+                if w['enabled']:w['next_at']=time.time()+w['hours']*3600
+            self.save()
+    def monitor_tick(self,now=None):
+        now=time.time() if now is None else now
+        if not self.watch_lock.acquire(blocking=False):return
+        try:
+            with self.lock:due=[w['id'] for w in self.state['watches'] if w['enabled'] and w['next_at']<=now]
+            for key in due:
+                if self.watch_stop.is_set():break
+                with self.lock:
+                    w=next((w for w in self.state['watches'] if w['id']==key and w['enabled'] and w['next_at']<=now),None)
+                    if not w:continue
+                    # Persist before network call, preventing a tight retry loop after interruption.
+                    w.update(next_at=now+w['hours']*3600,last_attempt=now,last_error='');self.save();payload={k:w[k] for k in ('platform','url','label')}
+                try:self.public_stats(payload);error=''
+                except (ValueError,OSError,TypeError,KeyError,AttributeError):error='Statistics unavailable. Check the post, network or saved API key; retry at the next interval.'
+                with self.lock:
+                    w=next((w for w in self.state['watches'] if w['id']==key),None)
+                    if w:w['last_error']=error;self.save()
+        finally:self.watch_lock.release()
+    def monitor_loop(self):
+        while not self.watch_stop.is_set():
+            self.monitor_tick()
+            self.watch_stop.wait(30)
     def forget_stats_key(self):
         with self.lock:self.stats_key_path.unlink(missing_ok=True)
     def link(self,data):

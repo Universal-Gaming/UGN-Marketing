@@ -56,11 +56,17 @@ function refreshAssets(){
  const current=$('campaignAsset').value;const select=$('campaignAsset');select.replaceChildren(option('Text only / no asset',''));
  for(const a of state.assets)select.append(option(a.type+' · '+a.name,a.id));
  if(state.assets.some(a=>a.id===current))select.value=current;
+ for(const select of $('montageScenes').querySelectorAll('select'))fillScene(select);
 }
+function fillScene(select){const current=select.value;select.replaceChildren(option('Choose a video',''));for(const a of state?.assets||[])select.append(option(a.type+' · '+a.name,a.id));select.value=current;}
+function addScene(){const box=$('montageScenes');if(box.children.length>=8)return;const row=E('div','topicrow'),select=E('select');select.setAttribute('aria-label','Video scene');fillScene(select);row.append(select,button('Remove',()=>{if(box.children.length>2)row.remove();$('addScene').disabled=box.children.length>=8;}));box.append(row);$('addScene').disabled=box.children.length>=8;}
+addScene();addScene();$('addScene').addEventListener('click',addScene);
+$('buildMontage').addEventListener('click',async()=>{const b=$('buildMontage');b.disabled=true;showError('');$('montageStatus').textContent='Assembling locally…';try{const d=await action('montage',{title:$('montageTitle').value,aspect:$('montageAspect').value,assets:Array.from($('montageScenes').querySelectorAll('select'),s=>s.value)});await refresh(true);$('campaignAsset').value=d.asset;setAssetPreview();$('montageStatus').textContent='Promo assembled and attached to this draft.';}catch(e){$('montageStatus').textContent=e.message;}finally{b.disabled=false;}});
 function setAssetPreview(){
  const id=$('campaignAsset').value,a=state?.assets.find(x=>x.id===id),v=$('assetPreview');
  if(a){v.hidden=false;if(v.getAttribute('src')!==a.url)v.src=a.url;$('autoRender').checked=false;if(a.id.startsWith('g:'))$('ytSynthetic').checked=true;}
  else{v.hidden=true;v.removeAttribute('src');}
+ const dl=$('downloadAsset');dl.hidden=!a;if(a){dl.href=a.url;dl.download=(a.name.replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,80)||'ugn-video')+'.mp4';}else dl.removeAttribute('href');
  $('autoPromptBox').hidden=!$('autoRender').checked;$('reformatBox').hidden=!a;
 }
 $('campaignAsset').addEventListener('change',setAssetPreview);

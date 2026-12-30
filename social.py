@@ -2,7 +2,7 @@
 from __future__ import annotations
 import copy, datetime as dt, hashlib, json, math, os, re, shutil, subprocess, threading, time, uuid, zipfile
 from pathlib import Path
-from publishers import check_webhook, discord_publish, youtube_publish, bluesky_publish, bluesky_session, bluesky_credentials, private_write, PublishRejected, PublishUncertain, MAX_VIDEO
+from publishers import check_webhook, discord_publish, youtube_publish, bluesky_publish, bluesky_session, bluesky_credentials, private_write, private_read, PublishRejected, PublishUncertain, MAX_VIDEO
 
 from profiles import load_profiles,save_profiles,profile_values,profile_id
 
@@ -69,7 +69,7 @@ class SocialManager:
     def __init__(self,studio,start_worker=True):
         self.studio=studio;self.data=studio.data;self.db=self.data/'social.json';self.uploads=self.data/'social-assets';self.exports=self.data/'exports';self.private=self.data/'private'
         for p in (self.uploads,self.exports,self.private):p.mkdir(exist_ok=True)
-        self.lock=threading.RLock();self.wake=threading.Event();self.stop=False
+        self.lock=threading.RLock();self.montage_lock=threading.Lock();self.wake=threading.Event();self.stop=False
         saved=json.loads(self.db.read_text(encoding='utf-8')) if self.db.exists() else {'posts':[],'assets':[]}
         self.posts=saved['posts'];self.assets=saved['assets'];self.brands=load_profiles(self.data)
         for p in self.posts:
@@ -109,8 +109,8 @@ class SocialManager:
     def config(self,brand,key):
         p=self.credential_path(brand,key)
         if not p.is_file():return None
-        try:return json.loads(p.read_text(encoding='utf-8'))
-        except (OSError,ValueError):return None
+        try:return private_read(p)
+        except (OSError,ValueError,KeyError,TypeError):return None
     def fingerprint(self,brand,key):
         c=self.config(brand,key)
         return hashlib.sha256(json.dumps(c,sort_keys=True).encode()).hexdigest() if c else None
@@ -151,7 +151,7 @@ class SocialManager:
     def asset_list(self):
         with self.studio.lock:
             generated=[{'id':'g:'+j['id'],'name':j['prompt'][:90],'url':'/media/'+j['id']+'.mp4','type':'AI generated'} for j in self.studio.jobs if j['status']=='complete' and (self.studio.output/(j['id']+'.mp4')).is_file()]
-        uploads=[{'id':'u:'+a['id'],'name':a['name'],'url':'/social-media/'+a['id']+'.mp4','type':'Imported MP4'} for a in self.assets if (self.uploads/(a['id']+'.mp4')).is_file()]
+        uploads=[{'id':'u:'+a['id'],'name':a['name'],'url':'/social-media/'+a['id']+'.mp4','type':a.get('type','Imported MP4')} for a in self.assets if (self.uploads/(a['id']+'.mp4')).is_file()]
         return generated+uploads
 
     def import_video(self,name,reader,length):
@@ -197,6 +197,37 @@ class SocialManager:
             return 'u:'+id
         except (subprocess.CalledProcessError,subprocess.TimeoutExpired):raise ValueError('Video conversion failed. Check the input MP4 and local FFmpeg setup.')
         finally:tmp.unlink(missing_ok=True)
+    def montage(self,data):
+        """Join approved local clips, normalizing video only; source files remain unchanged."""
+        assets=data.get('assets');aspect=data.get('aspect');title=data.get('title','').strip()
+        sizes={'wide':(1280,720),'vertical':(720,1280),'square':(720,720)}
+        if not isinstance(assets,list) or not 2<=len(assets)<=8 or any(not isinstance(a,str) for a in assets):raise ValueError('Choose 2–8 video scenes.')
+        if aspect not in sizes or not title or len(title)>100:raise ValueError('Choose an aspect ratio and a title of 1–100 characters.')
+        with self.lock:
+            sources=[self.asset_path(a) for a in assets]
+            synthetic=any(a.startswith('g:') or any(x.get('synthetic') for x in self.assets if 'u:'+x['id']==a) for a in assets)
+        if any(not p or p.stat().st_size>MAX_VIDEO for p in sources):raise ValueError('Every scene must be an available MP4 under 100 MiB.')
+        ffmpeg=shutil.which('ffmpeg')
+        if not ffmpeg:
+            try:import imageio_ffmpeg;ffmpeg=imageio_ffmpeg.get_ffmpeg_exe()
+            except ImportError:raise ValueError('Install FFmpeg on PATH or start with the video engine.')
+        if not self.montage_lock.acquire(blocking=False):raise ValueError('Another promotional video is being assembled.')
+        id=new_id();tmp=self.uploads/(id+'.part.mp4');dest=self.uploads/(id+'.mp4');w,h=sizes[aspect]
+        try:
+            args=[ffmpeg,'-hide_banner','-loglevel','error','-nostdin','-y','-filter_complex_threads','1'];filters=[]
+            for idx,source in enumerate(sources):
+                args+=['-threads','2','-t','30','-i',str(source)]
+                filters.append(f'[{idx}:v:0]scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=24,format=yuv420p,setpts=PTS-STARTPTS[v{idx}]')
+            filters.append(''.join(f'[v{i}]' for i in range(len(sources)))+f'concat=n={len(sources)}:v=1:a=0[out]')
+            args+=['-filter_complex',';'.join(filters),'-map','[out]','-an','-c:v','libx264','-threads','2','-preset','fast','-crf','24','-pix_fmt','yuv420p','-movflags','+faststart',str(tmp)]
+            subprocess.run(args,check=True,timeout=900)
+            if not tmp.is_file() or not 0<tmp.stat().st_size<=MAX_VIDEO:raise ValueError('Promo output exceeds 100 MiB or is empty. Use fewer clips.')
+            tmp.replace(dest)
+            with self.lock:
+                self.assets.append({'id':id,'name':title,'size':dest.stat().st_size,'created':time.time(),'synthetic':synthetic,'type':'Assembled promo'});self.save()
+            return 'u:'+id
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired):raise ValueError('Promo assembly failed. Check the clips and FFmpeg installation.') from None
+        finally:tmp.unlink(missing_ok=True);self.montage_lock.release()
     def save_draft(self,payload):
         values=validate(payload,self.brands)
         with self.lock:

@@ -1,4 +1,4 @@
-# UGN Marketing — Community Preview 3
+# UGN Marketing — Community Preview 4
 **UGN Studios · Create. Promote. Grow.**
 
 A free, Windows-first, local-first marketing workstation combining the original UGN AI Video Generator and Social Media Manager. No UGN account, subscription, hosted server, telemetry, or shared community database. Each ZIP starts with zero communities, zero campaigns and zero credentials. Extract every release into its own writable folder; do not overwrite an earlier release if you want a fresh start.
@@ -17,7 +17,10 @@ The portable Windows ZIP includes Python 3.12 for the basic manager; simply run 
 - Campaign link builder: generate UTM-tagged URLs without removing unrelated query parameters or fragments. Existing analytics must be configured separately to measure visits.
 - Analytics: record daily campaign/platform measurements or import a CSV using the supplied template. Identical date/platform/campaign records are replaced, so repeated imports do not double-count. Filter, compare impressions, calculate CTR/engagement rate and export CSV. No invented counts and no automatic platform analytics API.
 - Graphics Studio: choose landscape, square or vertical PNG artwork; customize text, theme and optional local background. Text/theme settings are stored in the installation. The optional background is session-only; download your PNG before closing. This is a template designer, not AI image generation. Upload artwork directly to your chosen platform.
-- **Preview 3:** public YouTube and Bluesky post snapshots (actual public counters, never estimated). Enter a public video ID/URL or Bluesky URL/AT URI; YouTube requires your own API key with YouTube Data API enabled, Bluesky public reads require none. Use the optional remembered key or enter it per lookup. Snapshots are cumulative and kept separate from daily manual metrics. Missing/private counters display unavailable. Fetch or refresh on demand; no background polling or artificial engagement.
+- **Preview 4:** Windows current-user DPAPI protects saved connections and remembered API keys; older plaintext credentials upgrade when successfully read. Credentials generally cannot move to another PC/account; reconnect there. This does not protect against malware running as your Windows user.
+- **Preview 4:** opt-in monitoring for up to 25 fetched YouTube/Bluesky posts, every 1, 6, 12 or 24 hours while running. Pause/resume/remove each watch; failed checks wait for the next interval. Compare latest public counters against the preceding snapshot.
+- **Preview 4:** Assemble 2–8 approved local MP4 clips in order, each limited to its first 30 seconds. Output is a new silent 720p-class 24 fps MP4, up to four minutes, with local FFmpeg required. Attach it directly to a campaign or download it.
+- **Preview 3:** public YouTube and Bluesky post snapshots (actual public counters, never estimated). Enter a public video ID/URL or Bluesky URL/AT URI; YouTube requires your own API key with YouTube Data API enabled, Bluesky public reads require none. Use the optional remembered key or enter it per lookup. Snapshots are cumulative and kept separate from daily manual metrics. Missing/private counters display unavailable. Fetch on demand or explicitly monitor a fetched post using Preview 4. No artificial engagement.
 - **Preview 3:** Image Lab generates with the existing local ComfyUI queue. Add a compatible SD 1.5 or SDXL full .safetensors checkpoint you have rights to use in `engine/ComfyUI/models/checkpoints/` (top-level, not a LoRA), then launch the GPU engine and refresh. Checkpoint is not bundled. Try 512×512 first; speed and memory vary. Download generated PNGs or send them to Graphics Studio as a background.
 - **Preview 3:** Bluesky text and linked-caption scheduled posts. Connect with a Bluesky-hosted account handle and an app password created in Settings; verify and save. Use manual posting for media or accounts hosted by another provider. No automated likes, follows, replies or unsolicited messages.
 
@@ -45,7 +48,7 @@ All UGN Marketing settings, campaigns, media and receipts are inside the extract
 - `data/profiles.json`: community profiles
 - `data/social.json`: campaigns and local tracking
 - `data/marketing.json`: SEO history, analytics measurements, tracking links and design settings
-- `data/private/`: local OAuth, webhook, Bluesky app password and optional YouTube API key credentials (not encrypted; keep private)
+- `data/private/`: local OAuth, webhook, Bluesky app password and optional YouTube API key credentials (Windows DPAPI current-user encryption; non-Windows development uses owner-only plaintext files; keep private)
 - `data/social-assets/`, `data/videos/`, `data/exports/`: media and downloadable post packs
 - `data/jobs.json`: video history
 - `engine/`: optional video engine/model files
@@ -53,7 +56,7 @@ All UGN Marketing settings, campaigns, media and receipts are inside the extract
 No previous version is imported. Back up the entire data folder only if you want to retain history. Do not share it, especially private credentials. The separate Ollama program manages its own model files. Publishing sends approved captions/media to your connected social platforms, and optional engine installation contacts upstream download providers. The app's interface and rendering process bind to loopback only. SEO audit requests contact the public URL you submit. Avoid exposing them to a network. For disposal, close the program and remove its extracted folder; revoke provider credentials separately.
 
 ## Preview limitations
-Planner metrics count drafts and posting states; the Analytics tab displays only manually recorded or imported performance figures. Background analytics refresh, platform-private analytics integrations, site-wide SEO monitoring and cross-promotion directory are future features. No public UGN backend or cloud posting while your computer is off. No paid AI API or per-render charge; hardware, electricity, internet and third-party platform limits still apply. Source licenses/attributions: THIRD_PARTY.md. No blanket public source license has been assigned by UGN Studios; confirm licensing before publicly redistributing modified code.
+Planner metrics count drafts and posting states; the Analytics tab separates manually recorded/imported figures from public post snapshots. Platform-private analytics integrations, site-wide SEO monitoring and cross-promotion directory are future features. No public UGN backend or cloud posting while your computer is off. No paid AI API or per-render charge; hardware, electricity, internet and third-party platform limits still apply. Source licenses/attributions: THIRD_PARTY.md. No blanket public source license has been assigned by UGN Studios; confirm licensing before publicly redistributing modified code.
 
 ## Portable Windows build
 The GitHub Actions workflow tests the source and builds a separate x64 Windows ZIP with the official Python 3.12 embeddable runtime included. Once that build passes, download the workflow artifact, extract it and run **Start UGN Marketing.cmd** without installing Python for the basic manager. The separately optional GPU engine still needs full Python, Git and its model setup. The source ZIP supplied for initial testing does not include the embedded runtime.
@@ -62,3 +65,5 @@ The GitHub Actions workflow tests the source and builds a separate x64 Windows Z
 - Bluesky posting: https://bsky.network/docs/tutorials/creating-a-post/ and https://endpoints.bsky.app/
 - YouTube public counters: https://developers.google.com/youtube/data/reference/rest/v3/videos/list
 - Local ComfyUI image workflow: https://docs.comfy.org/get_started/first_generation
+
+- Windows DPAPI: https://learn.microsoft.com/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata

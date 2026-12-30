@@ -322,6 +322,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif action=='remove-metric':marketing.remove(data)
                 elif action=='design':marketing.design(data)
                 elif action=='forget-stats-key':marketing.forget_stats_key()
+                elif action=='watch-add':marketing.add_watch(data)
+                elif action=='watch-manage':marketing.manage_watch(data)
                 elif action not in ('metric','import'):return self.json(404,{'error':'Unknown marketing action.'})
                 return self.json(200,marketing.snapshot())
             if social and self.path.startswith('/api/social/'):
@@ -333,6 +335,7 @@ class Handler(BaseHTTPRequestHandler):
                 if action=='profile':return self.json(201,{'brand':social.add_profile(data)})
                 if action=='profile-update':social.update_profile(data.get('id'),data);return self.json(200,{'ok':True})
                 if action=='draft':return self.json(201,{'post':social.save_draft(data)})
+                if action=='montage':return self.json(201,{'asset':social.montage(data)})
                 if action=='reformat':return self.json(201,{'asset':social.reformat(data.get('asset'),data.get('aspect'))})
                 if action=='weekly':return self.json(201,{'posts':social.weekly(data.get('start'),data.get('brand'))})
                 if action=='schedule':social.schedule(data.get('id'),data.get('confirm'))
@@ -361,7 +364,8 @@ def serve(root,comfy,engine_enabled=True,open_browser=True):
     manager=SocialManager(s);server.social=manager
     from marketing import Marketing
     server.marketing=Marketing(s.data)
+    threading.Thread(target=server.marketing.monitor_loop,daemon=True).start()
     url=f'http://{HOST}:{server.server_port}';print('UGN Marketing —',url,flush=True);print('Keep this window open. Ctrl+C stops the app.',flush=True)
     if open_browser: webbrowser.open(url)
     try: server.serve_forever()
-    finally: manager.stop=True;manager.wake.set();s.stop=True;s.wake.set();server.server_close()
+    finally: server.marketing.watch_stop.set();manager.stop=True;manager.wake.set();s.stop=True;s.wake.set();server.server_close()
