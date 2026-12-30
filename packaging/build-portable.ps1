@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $src = Join-Path $root 'workspace'
 $dist = Join-Path $root 'dist'
-$stage = Join-Path $dist 'UGN-Marketing-Preview-25'
+$stage = Join-Path $dist 'UGN-Marketing-Preview-26'
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Path $stage | Out-Null
 Copy-Item (Join-Path $src 'launch.py'),(Join-Path $src 'README.md'),(Join-Path $src 'requirements.txt') $stage
@@ -24,6 +24,6 @@ try {
 } finally { Pop-Location }
 # app import creates folders, but fresh package must have no user data.
 if (Test-Path (Join-Path $stage 'data')) { Remove-Item (Join-Path $stage 'data') -Recurse -Force }
-$artifact=Join-Path $dist 'UGN-Marketing-Preview-25-Windows-x64.zip'
+$artifact=Join-Path $dist 'UGN-Marketing-Preview-26-Windows-x64.zip'
 Compress-Archive -Path $stage -DestinationPath $artifact -Force
 Get-FileHash $artifact -Algorithm SHA256

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Copy, Download, Plus, QrCode } from 'lucide-react'
+import { Copy, Download, Plus, QrCode, CalendarDays, Palette, Clapperboard, ArrowUpRight, FileText, ClipboardCheck, Clock, Send, CheckCircle2, Megaphone } from 'lucide-react'
 import { A, Any, ClickChart, Empty, F, Head, Modal, Note, Pill, Wait, api, copyText, useAct, useApp, useLoad, when } from '../lib'
 
 export function Dashboard() {
@@ -9,9 +9,22 @@ export function Dashboard() {
   const Row = ({ p }: Any) => <A to={`/posts/${p.id}`}><span className="m"><b>{p.title}</b><small>{when(p.at, me.tz)} · {p.platforms.map((x: string) => meta.platforms[x].label).join(', ') || 'No platform yet'}</small></span><Pill s={p.status} /></A>
   const next = [...d.next, ...d.booked.map((b: Any) => ({ ...b, booked: true }))].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(0, 8)
   const Out = ({ b, bad }: Any) => <A to="/calendar"><span className="m"><b>{b.title}</b><small>{when(b.at, me.tz)} · {b.items.filter((i: Any) => !bad || i.status === 'failed').map((i: Any) => i.label).join(', ')} · {[...new Set(b.items.map((i: Any) => i.source === 'buffer' ? 'Buffer' : 'Metricool'))].join(' and ')}</small>{bad && <small>{b.items.find((i: Any) => i.error)?.error}</small>}</span><Pill s={b.status} /></A>
-  return <><Head t={ws.name}>{can('create') && <A className="btn p" to="/posts/new"><Plus />New post</A>}</Head><div className="grid">
+  return <><section className="dash-hero"><div className="hero-copy"><p className="brand-eyebrow">MARKETING WORKSPACE</p><h1>{ws.name}</h1><p>Welcome, {me.name}. Create, organize and publish your community’s next campaign.</p><div className="row">{can('create') && <A className="btn p" to="/posts/new"><Plus />New post</A>}<A className="btn hero-secondary" to="/calendar"><CalendarDays />Open calendar</A></div></div></section><div className="grid">
     {d.missing_logos.length > 0 && <Note>No approved logo for {d.missing_logos.join(', ')}. network ads with partner logos are blocked until there is. <A to="/brand">Add it</A></Note>}
-    <div className="stats"><A to="/posts?status=idea,draft,production,changes"><b>{(c.idea || 0) + (c.draft || 0) + (c.production || 0) + (c.changes || 0)}</b><span>Being made</span></A><A to="/posts?status=review"><b>{c.review || 0}</b><span>Waiting for review</span></A><A to="/posts?status=approved,scheduled"><b>{(c.approved || 0) + (c.scheduled || 0)}</b><span>Approved or scheduled</span></A><A to="/posts?status=publishing,failed"><b>{(c.failed || 0) + (c.publishing || 0)}</b><span>Going out or need you</span></A><A to="/posts?status=published"><b>{c.published || 0}</b><span>Published</span></A><A to="/campaigns"><b>{d.campaigns}</b><span>Active campaigns</span></A></div>
+    <div className="stats dashboard-stats">{[
+      ['Being made',(c.idea || 0) + (c.draft || 0) + (c.production || 0) + (c.changes || 0),'/posts?status=idea,draft,production,changes',FileText,'violet'],
+      ['Waiting for review',c.review || 0,'/posts?status=review',ClipboardCheck,'amber'],
+      ['Approved or scheduled',(c.approved || 0) + (c.scheduled || 0),'/posts?status=approved,scheduled',Clock,'cyan'],
+      ['Going out or need you',(c.failed || 0) + (c.publishing || 0),'/posts?status=publishing,failed',Send,'pink'],
+      ['Published',c.published || 0,'/posts?status=published',CheckCircle2,'green'],
+      ['Active campaigns',d.campaigns,'/campaigns',Megaphone,'violet'],
+    ].map(([label,value,to,Icon,tone]: Any) => <A to={to} key={label}><div className="stat-top"><span className={'stat-icon '+tone}><Icon size={19}/></span><ArrowUpRight size={15}/></div><b>{value}</b><span>{label}</span></A>)}</div>
+    <section className="quick-section"><h2>Creative tools</h2><div className="quick-grid">{[
+      ['/campaigns','Plan a campaign','Organize your next launch',Megaphone,'violet'],
+      ['/designer','Design an ad','Create branded graphics',Palette,'pink'],
+      ['/video','Edit a video','Prepare clips for your socials',Clapperboard,'cyan'],
+      ['/library','Media library','Manage your creative assets',FileText,'green'],
+    ].map(([to,label,desc,Icon,tone]: Any)=><A className="quick-card" key={to} to={to}><span className={'stat-icon '+tone}><Icon size={24}/></span><span><b>{label}</b><small>{desc}</small></span><ArrowUpRight size={17}/></A>)}</div></section>
     <div className="grid two">
       {d.stuck.length + d.booked_failed.length > 0 && <section className="card"><h2>Needs you</h2><div className="list">{d.stuck.map((x: Any, i: number) => <A key={i} to={`/posts/${x.id}`}><span className="m"><b>{x.platform}: {x.title}</b>{x.error && <small>{x.error}</small>}</span><Pill s={x.status} /></A>)}{d.booked_failed.map((b: Any) => <Out key={b.key} b={b} bad />)}</div></section>}
       {d.review.length > 0 && <section className="card"><h2>Waiting for review</h2><div className="list">{d.review.map((p: Any) => <Row key={p.id} p={p} />)}</div></section>}

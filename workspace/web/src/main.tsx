@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { useCallback, useEffect, useState } from 'react'
-import { BarChart3, Bell, BookOpen, CalendarDays, Clapperboard, FileText, Handshake, Image, LayoutDashboard, Link2, LogOut, Megaphone, Menu, Moon, Palette, Settings, Sun, User } from 'lucide-react'
+import { BarChart3, Bell, BookOpen, CalendarDays, Clapperboard, FileText, Handshake, Image, LayoutDashboard, Link2, LogOut, Megaphone, Menu, Moon, Palette, Settings, Sun, User, ShieldCheck } from 'lucide-react'
 import './style.css'
 import { A, Any, App, F, Modal, api, go, setCsrf, useAct, useLoad, when } from './lib'
 import { Dashboard, Reports, Links, Knowledge } from './pages/overview'
@@ -16,11 +16,11 @@ function SignIn({ setup, done }: { setup: boolean; done: () => void }) {
   const [f, set] = useState({ username: '', password: '', name: '', code: '', workspace_name: '' }); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false)
   const up = (k: string) => (e: Any) => set({ ...f, [k]: e.target.value })
   const send = async (e: Any) => { e.preventDefault(); setBusy(true); setErr(''); try { await api(setup ? '/setup' : '/login', 'POST', f); done() } catch (x: Any) { setErr(x.message) } setBusy(false) }
-  return <div className="login"><form className="card form" onSubmit={send}><div><span className="ugn-mark">UGN</span><h1>{setup ? 'Set up UGN Marketing' : 'UGN Marketing'}</h1></div>
+  return <div className="login"><div className="login-layout"><section className="login-art"><img src="/ugn-studios.jpeg" alt="UGN Studios" /><div><p className="brand-eyebrow">UGN STUDIOS</p><h2>Make your community impossible to miss.</h2><p>Plan campaigns, design content and manage your socials in one private workspace.</p></div></section><form className="card form" onSubmit={send}><div className="login-heading"><p className="brand-eyebrow">UGN MARKETING</p><h1>{setup ? 'Set up UGN Marketing' : 'UGN Marketing'}</h1></div>
     {setup && <><F l="Setup code" hint="Shown in the studio’s window, and in the file data/setup-code.txt"><input value={f.code} onChange={up('code')} required autoFocus /></F><F l="Community or business name"><input value={f.workspace_name} onChange={up('workspace_name')} required maxLength={100} /></F><F l="Your name"><input value={f.name} onChange={up('name')} required autoComplete="name" /></F></>}
     <F l="Username"><input value={f.username} onChange={up('username')} required autoComplete="username" autoCapitalize="none" autoFocus={!setup} /></F>
     <F l="Password" hint={setup ? 'At least 10 characters' : ''}><input type="password" value={f.password} onChange={up('password')} required autoComplete={setup ? 'new-password' : 'current-password'} /></F>
-    {err && <p className="badtext" role="alert">{err}</p>}<button className="btn p" disabled={busy}>{setup ? 'Create my account' : 'Sign in'}</button></form></div>
+    {err && <p className="badtext" role="alert">{err}</p>}<button className="btn p" disabled={busy}>{setup ? 'Create my account' : 'Sign in'}</button><p className="login-privacy"><ShieldCheck size={16} /> Your workspace stays on your device.</p></form></div></div>
 }
 
 function Me({ close }: Any) {
@@ -62,8 +62,8 @@ function Shell() {
   const id = Number(p.split('/')[2])
   const page = seg === '' ? <Dashboard /> : seg === 'calendar' ? <Calendar /> : seg === 'posts' ? (id || p.endsWith('/new') ? <PostEditor key={p} id={id} /> : <Posts />) : seg === 'campaigns' ? <Campaigns /> : seg === 'designer' ? (id ? <Designer key={id} id={id} /> : <Designs />) : seg === 'video' ? <Video /> : seg === 'library' ? <Library /> : seg === 'brand' ? <Brand /> : seg === 'links' ? <Links /> : seg === 'reports' && can('analytics') ? <Reports /> : seg === 'knowledge' ? <Knowledge /> : seg === 'admin' && can('accounts') ? <Admin /> : <p>There’s nothing at this address. <A to="/">Go to the dashboard</A></p>
   return <App.Provider value={{ me, ws, meta, can, say, reload: load, path }}><div className="app">
-    <aside className={'side' + (open === 'nav' ? ' open' : '')}><div className="brand"><span className="ugn-mark">UGN</span><span>Marketing<small>UGN Studios</small></span></div>
-      <nav>{NAV.filter(n => !n[3] || can(n[3])).map(([to, l, I]) => <A key={to} to={to} className={'/' + seg === to ? 'on' : ''} aria-current={'/' + seg === to ? 'page' : undefined} onClick={() => setOpen('')}><I />{l}</A>)}</nav></aside>
+    <aside className={'side' + (open === 'nav' ? ' open' : '')}><div className="brand"><img src="/ugn-studios.jpeg" alt="UGN Studios" /><span>UGN Marketing<small>UGN STUDIOS</small></span></div>
+      <nav>{[['Workspace', NAV.slice(0,4)], ['Create', NAV.slice(4,8)], ['Growth', NAV.slice(8,10)], ['Manage', NAV.slice(10)]].map(([group, items]: Any) => <div className="nav-group" key={group}><div className="nav-label">{group}</div>{items.filter((n: Any) => !n[3] || can(n[3])).map(([to, l, I]: Any) => <A key={to} to={to} className={'/' + seg === to ? 'on' : ''} aria-current={'/' + seg === to ? 'page' : undefined} onClick={() => setOpen('')}><I />{l}</A>)}</div>)}</nav><div className="side-foot"><ShieldCheck size={17} /><span>Local workspace<small>Preview 26 · UGN Studios</small></span></div></aside>
     {open === 'nav' && <div className="back" style={{ zIndex: 55 }} onClick={() => setOpen('')} />}
     <div><div className="top"><button className="icon menu" aria-label="Menu" onClick={() => setOpen('nav')}><Menu /></button><span className="wsdot" style={{ background: ws.color }} />
       <select aria-label="Workspace" style={{ width: 'auto', maxWidth: '46vw', fontWeight: 600 }} value={ws.id} onChange={e => { setWs(+e.target.value); localStorage.setItem('ws', e.target.value); if (id) go('/' + seg) }}>{me.workspaces.map((w: Any) => <option key={w.id} value={w.id}>{w.name}</option>)}</select>

@@ -1,4 +1,4 @@
-# UGN Marketing — Preview 25
+# UGN Marketing — Preview 26
 
 Self-contained marketing workspace based on the supplied FBNC Social Studio workflow, generalized for any community or small business. No AI generation, paid model, GPU requirement or UGN-hosted backend. The local service handles SQLite, media editing, account sessions and scheduled jobs.
 
@@ -11,4 +11,8 @@ The calendar supports drafts, review, approval, scheduling, manual post packages
 Linux source launch: Python 3.12 and Node installed, run sh start-linux.sh. The Windows package contains its own Python runtime, compiled screens, and FFmpeg. Publishing/scheduled jobs run only while the studio is open.
 
 ## Repository layout
-The supported app is now in workspace/. Previous previews' generator-era files remain in repository history and at the root for reference only; they are not shipped or invoked by the Preview 25 workflow. Use workspace/launch.py for the new application.
+The supported app is now in workspace/. Previous previews' generator-era files remain in repository history and at the root for reference only; they are not shipped or invoked by the Preview 26 workflow. Use workspace/launch.py for the new application.
+
+## Public downloads
+
+The GitHub Pages project website lives in `docs/`. Verified Windows previews are published to [GitHub Releases](https://github.com/Universal-Gaming/UGN-Marketing/releases) only after the Windows and Linux verification jobs pass. Download the EXE and checksum from the release. Native Android and iOS packages are planned, not currently released.

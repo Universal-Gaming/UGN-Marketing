@@ -1,7 +1,7 @@
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
-$source=Join-Path $root 'dist\UGN-Marketing-Preview-25-Windows-x64.exe'
-$test=Join-Path ([System.IO.Path]::GetTempPath()) ('UGN25 smoke '+[guid]::NewGuid().ToString('N'))
+$source=Join-Path $root 'dist\UGN-Marketing-Preview-26-Windows-x64.exe'
+$test=Join-Path ([System.IO.Path]::GetTempPath()) ('UGN26 smoke '+[guid]::NewGuid().ToString('N'))
 $procs=@()
 function Start-App($dir) {
   New-Item -ItemType Directory -Path $dir | Out-Null

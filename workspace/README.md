@@ -1,4 +1,4 @@
-# UGN Marketing — Preview 25
+# UGN Marketing — Preview 26
 
 Self-contained marketing workspace based on the supplied FBNC Social Studio workflow, generalized for any community or small business. No AI generation, paid model, GPU requirement or UGN-hosted backend. The local service handles SQLite, media editing, account sessions and scheduled jobs.
 
