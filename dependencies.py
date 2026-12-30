@@ -2,10 +2,10 @@
 import hashlib,json,os,re,shutil,subprocess,sys,tempfile,threading,urllib.parse,urllib.request,zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
-VERSION='0.7.0'
-WHEEL='imageio_ffmpeg-0.7.0-py3-none-win_amd64.whl'
-DIGEST='7a22b45f60321d4172bdf2bc61f716bce4c81b85727bd59c7c7e371055a6a440'
-LIMIT=40*1024*1024
+VERSION='0.8.2'
+WHEEL='imageio_ffmpeg-0.8.2-py3-none-win_amd64.whl'
+DIGEST='c5d528e1daa9c17c71d7a600c31e1a0983ca739a20dd014159b2b7431b0b1ea7'
+LIMIT=45*1024*1024
 LOCK=threading.Lock()
 STATE={'status':'idle','message':'Install local media tools if FFmpeg is missing.'}
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -56,6 +56,7 @@ def extract_verified(wheel,folder):
             if i.file_size<1024*1024 and re.search(r'(?:^|/)(LICENSE[^/]*|COPYING[^/]*|NOTICE[^/]*)$',i.filename,re.I):
                 (folder/('notice-'+str(len(list(folder.glob('notice-*'))))+'.txt')).write_bytes(z.read(i))
     subprocess.run([str(out),'-version'],check=True,capture_output=True,timeout=30)
+    subprocess.run([str(out),'-hide_banner','-loglevel','error','-nostdin','-f','lavfi','-i','color=c=black:s=64x64:r=8','-t','0.25','-c:v','libx264','-threads','1','-f','null','-'],check=True,capture_output=True,timeout=30)
     return out
 
 def install(root=ROOT):
@@ -73,7 +74,7 @@ def start(confirm):
     if confirm is not True:raise ValueError('Approve the media tool download first.')
     if os.name!='nt' or sys.maxsize<=2**32:raise ValueError('Automatic media setup supports Windows x64 only.')
     if not LOCK.acquire(blocking=False):raise ValueError('Media installation is already running.')
-    STATE.update(status='installing',message='Downloading and verifying the pinned FFmpeg package (about 31 MB)…')
+    STATE.update(status='installing',message='Downloading and verifying the pinned FFmpeg package (about 39 MB)…')
     def work():
         try:install();STATE.update(status='complete',message='Portable FFmpeg ready. No restart required.')
         except Exception:STATE.update(status='failed',message='Media installation failed. Check your internet, disk space and antivirus, then retry.')

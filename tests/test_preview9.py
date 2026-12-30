@@ -55,7 +55,7 @@ class Preview9Tests(unittest.TestCase):
         with self.assertRaises(ValueError):dependencies.extract_verified(wheel,root)
         with patch('dependencies.DIGEST',hashlib.sha256(wheel.read_bytes()).hexdigest()),patch('dependencies.subprocess.run') as run:
             out=dependencies.extract_verified(wheel,root)
-            self.assertEqual(out.read_bytes(),b'fixture');run.assert_called_once()
+            self.assertEqual(out.read_bytes(),b'fixture');self.assertEqual(run.call_count,2)
             self.assertEqual(len(list(root.glob('notice-*'))),1)
         self.assertFalse((root/'bad.exe').exists())
  def test_portable_preferred_and_confirmation(self):

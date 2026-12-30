@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-echo Download and verify FFmpeg locally (about 31 MB). No administrator needed.
+echo Download and verify FFmpeg locally (about 39 MB). No administrator needed.
 choice /C YN /M "Install media tools"
 if errorlevel 2 exit /b 0
 if exist "runtime\python.exe" (

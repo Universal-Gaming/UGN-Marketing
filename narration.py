@@ -47,5 +47,5 @@ def mux(src,wav,dest,duration):
         if not match:raise ValueError('Cannot determine video duration. Choose a standard MP4.')
         h,m,s=map(float,match.groups());length=h*3600+m*60+s
         if duration>length+.01:raise ValueError(f'Narration is {duration:.1f}s but video is {length:.1f}s. Shorten the script or assemble a longer video.')
-        subprocess.run([ff,'-hide_banner','-loglevel','error','-nostdin','-y','-i',str(src),'-i',str(wav),'-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-af','apad','-shortest','-movflags','+faststart',str(dest)],check=True,timeout=300)
+        subprocess.run([ff,'-hide_banner','-loglevel','error','-nostdin','-y','-i',str(src),'-i',str(wav),'-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-af','apad','-t',str(length),'-shortest','-movflags','+faststart',str(dest)],check=True,timeout=300)
     except (OSError,subprocess.SubprocessError):raise ValueError('Local narration mux failed; try another MP4.') from None
