@@ -1,5 +1,5 @@
 """Browser smoke test run on CI against the actual local UI."""
-import io,shutil,subprocess,sys,tempfile,threading
+import io,os,shutil,subprocess,sys,tempfile,threading
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory() as d:
     th=threading.Thread(target=server.serve_forever,daemon=True);th.start()
     try:
         with patch('marketing.fetch_page',return_value=('https://example.com/',HTML,len(HTML))), patch('social.bluesky_session',return_value=SESSION), patch('social.telegram_credentials',return_value=CFG), patch('social.mastodon_credentials',return_value=MAST), patch('social.threads_credentials',return_value=THREAD), patch('social.facebook_credentials',return_value=FB), patch('social.instagram_credentials',return_value=IG), patch('social.tiktok_credentials',return_value=TIKTOK_CFG), patch('social.linkedin_credentials',return_value=LI), patch('narration.voices',return_value=['Example offline voice']), patch('narration.synthesize',side_effect=silent_speech), patch('publishers.bluesky_stats',return_value={'platform':'bluesky','id':URI,'url':'https://bsky.app/profile/'+DID+'/post/3abc123','counts':{'Likes':8,'Replies':None,'Reposts':2,'Quotes':0}}), sync_playwright() as pw:
-            browser=pw.chromium.launch(headless=True)
+            browser=pw.chromium.launch(headless=True,executable_path=os.getenv("UGN_TEST_CHROMIUM") or None)
             page=browser.new_page(viewport={'width':1440,'height':900},accept_downloads=True)
             errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
             page.goto(f'http://127.0.0.1:{server.server_port}/')
@@ -47,6 +47,15 @@ with tempfile.TemporaryDirectory() as d:
             page.locator('#profileSite').fill('https://example.com/')
             page.locator('#profileForm button[type=submit]').click()
             expect(page.locator('#profileList').get_by_text('Example Gaming',exact=True)).to_be_visible()
+            page.locator('[data-tab="dashboard"]').first.click()
+            expect(page.locator('#dashboard')).to_be_visible()
+            expect(page.locator('#dashboardBrands')).to_contain_text('Example Gaming')
+            page.locator('#dashboardCalendar').click()
+            expect(page.locator('#plannerHeading')).to_have_text('Calendar')
+            expect(page.locator('#campaignForm')).to_be_hidden()
+            page.locator('#plannerNewPost').click()
+            expect(page.locator('#campaignForm')).to_be_visible()
+            expect(page.locator('#plannerHeading')).to_have_text('Posts')
             page.locator('[data-tab="campaignStudio"]').first.click()
             expect(page.locator('#briefBrand')).to_contain_text('Example Gaming')
             page.locator('#briefTopic').fill('Season Launch')
@@ -159,6 +168,7 @@ with tempfile.TemporaryDirectory() as d:
             page.locator('#setupStarter').click()
             expect(page.locator('#setupMessage')).to_contain_text('3 starter drafts created')
             expect(page.locator('#setupStarter')).to_be_disabled()
+            page.locator('.advanced-nav summary').click()
             page.locator('[data-tab="growthLab"]').first.click()
             expect(page.locator('#labBrand')).to_have_value(next(iter(manager.brands)))
             page.locator('#labQuestion').fill('Invite new community members')

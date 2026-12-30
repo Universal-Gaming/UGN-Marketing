@@ -10,14 +10,14 @@ using System.Text;
 using System.Threading;
 
 [assembly: AssemblyTitle("UGN Marketing")]
-[assembly: AssemblyDescription("UGN Studios - Preview 23 portable local marketing workstation")]
+[assembly: AssemblyDescription("UGN Studios - Preview 24 portable local marketing workstation")]
 [assembly: AssemblyCompany("UGN Studios")]
 [assembly: AssemblyProduct("UGN Marketing")]
 [assembly: AssemblyVersion("23.0.0.0")]
 [assembly: AssemblyFileVersion("23.0.0.0")]
 namespace UGN.Marketing {
     static class Launcher {
-        const string Prefix = "UGN-Marketing-Preview-23/";
+        const string Prefix = "UGN-Marketing-Preview-24/";
         const string Marker = ".ugn-payload.sha256";
         const long MaxUnpacked = 256L * 1024 * 1024;
         static readonly Assembly Assembly = typeof(Launcher).Assembly;
@@ -35,8 +35,8 @@ namespace UGN.Marketing {
                 using (var stream = Assembly.GetManifestResourceStream("UGN.Hash"))
                 using (var reader = new StreamReader(stream, Encoding.ASCII)) hash = reader.ReadToEnd().Trim().ToLowerInvariant();
                 if (hash.Length != 64) throw new InvalidDataException("Embedded package checksum is missing.");
-                try { Console.Title = "UGN Marketing - Preview 23"; } catch (IOException) { }
-                Console.WriteLine("UGN STUDIOS | UGN Marketing Preview 23");
+                try { Console.Title = "UGN Marketing - Preview 24"; } catch (IOException) { }
+                Console.WriteLine("UGN STUDIOS | UGN Marketing Preview 24");
                 Console.WriteLine("Application files and local data: " + root);
                 // Exclusive first-run lock. An existing lock file is harmless; open handles determine ownership.
                 using (FileStream guard = new FileStream(root + ".extract.lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) {

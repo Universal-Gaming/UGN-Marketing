@@ -12,12 +12,25 @@ function el(tag,cls,txt){const n=document.createElement(tag);if(cls)n.className=
 function btn(text,fn,cls='tiny'){const b=el('button',cls,text);b.type='button';b.addEventListener('click',fn);return b;}
 function link(text,href,download){const a=el('a','tiny',text);a.href=href;if(download)a.download=download;return a;}
 function showTab(id){
- document.querySelectorAll('.tab').forEach(n=>n.classList.toggle('active',n.id===id));
+ const page=id==='calendar'?'planner':id;
+ document.querySelectorAll('.tab').forEach(n=>n.classList.toggle('active',n.id===page));
+ $('planner').classList.toggle('calendar-view',id==='calendar');
+ $('plannerHeading').textContent=id==='calendar'?'Calendar':'Posts';
+ $('plannerSubtitle').textContent=id==='calendar'?'Review the publishing schedule and move drafts.':'Compose, review, schedule and publish your posts.';
+ const advanced=document.querySelector('.advanced-nav');if(advanced?.querySelector('[data-tab="'+id+'"]'))advanced.open=true;
+ $('studioSidebar').classList.remove('open');$('mobileNav').setAttribute('aria-expanded','false');
+ window.scrollTo(0,0);
  document.querySelectorAll('.nav').forEach(n=>n.classList.toggle('active',n.dataset.tab===id));
  if(id==='gallery')renderGallery(true);
  if(id==='system')refreshStatus();
 }
 document.querySelectorAll('[data-tab]').forEach(n=>n.addEventListener('click',()=>showTab(n.dataset.tab)));
+$('mobileNav').addEventListener('click',()=>{const opened=$('studioSidebar').classList.toggle('open');$('mobileNav').setAttribute('aria-expanded',String(opened));});
+function workspaceGo(id){document.querySelector('[data-tab="'+id+'"]').click();}
+for(const [button,tab] of Object.entries({dashboardCalendar:'calendar',dashboardPosts:'planner',dashboardCampaigns:'campaignStudio',dashboardAccounts:'connections',dashboardDesign:'graphics',dashboardVideo:'create',dashboardProduction:'production',dashboardLibrary:'gallery',dashboardBrand:'profiles'}))$(button).onclick=()=>workspaceGo(tab);
+$('dashboardNewPost').onclick=()=>{workspaceGo('planner');$('resetCampaign').click();$('campaignTitle').focus();};
+$('plannerNewPost').onclick=()=>{workspaceGo('planner');$('resetCampaign').click();$('campaignTitle').focus();$('campaignForm').scrollIntoView({block:'start'});};
+$('libraryImport').onclick=()=>{workspaceGo('planner');$('importVideo').focus();$('importVideo').scrollIntoView({block:'center'});};
 $('prompt').addEventListener('input', ()=>{$('charCount').textContent=$('prompt').value.length+' / 4000';});
 $('clearPrompt').addEventListener('click',()=>{$('prompt').value='';$('prompt').dispatchEvent(new Event('input'));});
 document.querySelectorAll('[data-template]').forEach(n=>n.addEventListener('click',()=>{$('prompt').value=templates[n.dataset.template];$('prompt').dispatchEvent(new Event('input'));}));

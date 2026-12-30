@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$source = Join-Path $root 'dist\UGN-Marketing-Preview-23-Windows-x64.exe'
+$source = Join-Path $root 'dist\UGN-Marketing-Preview-24-Windows-x64.exe'
 $test = Join-Path ([System.IO.Path]::GetTempPath()) ('UGN EXE smoke ' + [guid]::NewGuid().ToString('N'))
 $procs = @()
 function Wait-LocalApp($exe, $dir) {
@@ -24,9 +24,9 @@ function Wait-LocalApp($exe, $dir) {
     $status = Invoke-RestMethod "$url/api/status" -TimeoutSec 10
     if (!$status.preview -or !$status.token) { throw 'Portable app did not start in local UI mode.' }
     $app = Invoke-WebRequest "$url/" -TimeoutSec 10
-    if ($app.Content -notmatch 'PREVIEW 23') { throw 'Unexpected UI version.' }
+    if ($app.Content -notmatch 'PREVIEW 24') { throw 'Unexpected UI version.' }
     $script = Invoke-WebRequest "$url/preview23.js" -TimeoutSec 10
-    if ($script.StatusCode -ne 200) { throw 'Missing bundled Preview 23 assets.' }
+    if ($script.StatusCode -ne 200) { throw 'Missing bundled Preview 24 assets.' }
     return @{ url=$url; token=$status.token }
 }
 try {
@@ -52,7 +52,7 @@ try {
     $fresh2=Invoke-RestMethod "$($app2.url)/api/social/state" -TimeoutSec 10
     if (($fresh2.brands | ConvertTo-Json -Compress) -ne '{}' -or @($fresh2.posts).Count -ne 0) { throw 'Second EXE installation shares user data.' }
     if ($app1.url -eq $app2.url) { throw 'The two portable installations unexpectedly share a server.' }
-    Write-Host 'Windows EXE smoke passed: compiled single-file extraction, bundled runtime, Preview 23 UI, local profile persistence, independent fresh installations.'
+    Write-Host 'Windows EXE smoke passed: compiled single-file extraction, bundled runtime, Preview 24 UI, local profile persistence, independent fresh installations.'
 } finally {
     foreach ($p in $procs) { if (!$p.HasExited) { & taskkill.exe /PID $p.Id /T /F 2>$null | Out-Null } }
     Start-Sleep -Milliseconds 700
