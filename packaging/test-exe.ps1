@@ -12,8 +12,11 @@ function Wait-LocalApp($exe, $dir) {
     for ($i=0; $i -lt 150; $i++) {
         if ($process.HasExited) { throw "EXE exited: $(Get-Content $err -Raw)" }
         if (Test-Path $out) {
-            $m=[regex]::Match(([string](Get-Content $out -Raw)), 'http://127\.0\.0\.1:\d+')
-            if ($m.Success) { $url=$m.Value; break }
+            $content=Get-Content $out -Raw
+            if (![string]::IsNullOrEmpty($content)) {
+                $m=[regex]::Match($content, 'http://127\.0\.0\.1:\d+')
+                if ($m.Success) { $url=$m.Value; break }
+            }
         }
         Start-Sleep -Milliseconds 200
     }
@@ -39,7 +42,7 @@ try {
     if (Test-Path (Join-Path $files1 'data')) { throw 'Fresh EXE contains data before launch.' }
     $app1=Wait-LocalApp $exe1 $one
     $fresh=Invoke-RestMethod "$($app1.url)/api/social/state" -TimeoutSec 10
-    if (@($fresh.brands.PSObject.Properties).Count -ne 0 -or @($fresh.posts).Count -ne 0) { throw 'First installation is not fresh.' }
+    if (($fresh.brands | ConvertTo-Json -Compress) -ne '{}' -or @($fresh.posts).Count -ne 0) { throw 'First installation is not fresh.' }
     $profile=@{name='UGN EXE Test';starter='Original local test community';site='https://example.com/';community='';tags='';prompt='Original test visual'} | ConvertTo-Json
     $created=Invoke-RestMethod "$($app1.url)/api/social/profile" -Method POST -ContentType 'application/json' -Headers @{'X-UGN-Token'=$app1.token} -Body $profile -TimeoutSec 10
     if (!$created.brand) { throw 'Profile creation failed.' }
@@ -47,7 +50,7 @@ try {
     if ($saved.PSObject.Properties.Name -notcontains $created.brand) { throw 'Local profile was not persisted.' }
     $app2=Wait-LocalApp $exe2 $two
     $fresh2=Invoke-RestMethod "$($app2.url)/api/social/state" -TimeoutSec 10
-    if (@($fresh2.brands.PSObject.Properties).Count -ne 0 -or @($fresh2.posts).Count -ne 0) { throw 'Second EXE installation shares user data.' }
+    if (($fresh2.brands | ConvertTo-Json -Compress) -ne '{}' -or @($fresh2.posts).Count -ne 0) { throw 'Second EXE installation shares user data.' }
     if ($app1.url -eq $app2.url) { throw 'The two portable installations unexpectedly share a server.' }
     Write-Host 'Windows EXE smoke passed: compiled single-file extraction, bundled runtime, Preview 23 UI, local profile persistence, independent fresh installations.'
 } finally {
