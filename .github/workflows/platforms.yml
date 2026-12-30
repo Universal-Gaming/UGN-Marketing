@@ -40,7 +40,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install playwright
-      - run: python -m playwright install --with-deps chromium
+      - run: python -m playwright install chromium
       - run: python mobile/test_mobile.py
   android:
     needs: mobile-web
@@ -106,7 +106,7 @@ jobs:
         run: |
           cd release
           sha256sum *.tar.gz > SHA256SUMS-Linux.txt
-          gh release upload preview-26 *.tar.gz SHA256SUMS-Linux.txt
+          if gh release view preview-26 --json assets --jq '[.assets[].name] | index("UGN-Marketing-Preview-26-Linux-x64.tar.gz") != null' | grep -qx true; then echo "Linux archive already published"; else gh release upload preview-26 *.tar.gz SHA256SUMS-Linux.txt; fi
   publish-android:
     if: github.ref == 'refs/heads/main'
     needs: android

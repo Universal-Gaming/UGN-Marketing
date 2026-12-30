@@ -17,7 +17,7 @@ with sync_playwright() as p:
     nav.get_by_role('button',name='Posts',exact=True).click()
     page.get_by_label('Title').fill('Launch day')
     page.get_by_label('Caption').fill('Welcome to the community!')
-    page.get_by_label('Campaign',exact=True).select_option(label='Community launch')
+    page.locator('#postCampaign').select_option(label='Community launch')
     page.get_by_label('Planned date').fill('2027-01-01')
     page.get_by_role('button',name='Save post').click()
     expect(page.get_by_role('heading',name='Launch day')).to_be_visible()
