@@ -174,3 +174,46 @@ def bluesky_stats(value):
     p=next((i for i in data.get('posts',[]) if i.get('uri')==uri),None)
     if not p:raise ValueError('Post unavailable or not publicly accessible.')
     return {'platform':'bluesky','id':uri,'url':url,'counts':{'Likes':count(p.get('likeCount')),'Replies':count(p.get('replyCount')),'Reposts':count(p.get('repostCount')),'Quotes':count(p.get('quoteCount'))}}
+
+# Telegram channel-only integrations. Never send DMs or discover recipients.
+TELEGRAM='https://api.telegram.org/bot'
+TG_TOKEN=re.compile(r'[0-9]{5,16}:[A-Za-z0-9_-]{20,100}\Z')
+TG_CHANNEL=re.compile(r'(?:-100[0-9]{5,16}|@[A-Za-z][A-Za-z0-9_]{4,31})\Z')
+def telegram_call(token,method,parameters,publish=False):
+    if not isinstance(token,str) or not TG_TOKEN.fullmatch(token):raise ValueError('Use a BotFather bot token.')
+    data,_=request(TELEGRAM+token+'/'+method,'POST',json.dumps(parameters).encode(),{'Content-Type':'application/json'},publish=publish)
+    if data.get('ok') is not True or not isinstance(data.get('result'),dict):
+        if publish:raise PublishUncertain('Telegram did not confirm a channel post. Check the channel before retrying.')
+        raise PublishRejected('Telegram did not verify the bot or channel.')
+    return data['result']
+def telegram_credentials(token,channel):
+    if not isinstance(channel,str) or not TG_CHANNEL.fullmatch(channel):raise ValueError('Enter an owned channel @username or -100 channel ID.')
+    bot=telegram_call(token,'getMe',{})
+    chat=telegram_call(token,'getChat',{'chat_id':channel})
+    bot_id=bot.get('id');chat_id=chat.get('id')
+    if type(bot_id)!=int or bot_id<=0 or chat.get('type')!='channel' or type(chat_id)!=int or not str(chat_id).startswith('-100'):
+        raise PublishRejected('Only verified Telegram broadcast channels are supported.')
+    member=telegram_call(token,'getChatMember',{'chat_id':chat_id,'user_id':bot_id})
+    if member.get('status')!='administrator' or member.get('can_post_messages') is not True:raise PublishRejected('Add the bot as a channel administrator with permission to post.')
+    return {'token':token,'chat_id':chat_id,'bot_id':bot_id,'channel_title':str(chat.get('title','Channel'))[:100]}
+def telegram_publish(config,caption,media):
+    # Recheck the bot and exact channel identity; no recipient expansion.
+    current=telegram_credentials(config['token'],str(config['chat_id']))
+    if current['bot_id']!=config['bot_id'] or current['chat_id']!=config['chat_id']:raise PublishRejected('Telegram channel or bot changed. Reconnect and review.')
+    if not caption or len(caption)>1024:raise PublishRejected('Telegram captions in this app are limited to 1024 characters.')
+    if media:
+        if media.stat().st_size>20*1024*1024:raise PublishRejected('Telegram video exceeds the app’s 20 MiB limit; export manually.')
+        boundary='ugn'+secrets.token_hex(16)
+        body=b''
+        for k,v in [('chat_id',str(config['chat_id'])),('caption',caption),('supports_streaming','true')]:
+            body+=(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n'+v+'\r\n').encode()
+        body+=(f'--{boundary}\r\nContent-Disposition: form-data; name="video"; filename="UGN-promo.mp4"\r\nContent-Type: video/mp4\r\n\r\n').encode()+media.read_bytes()+f'\r\n--{boundary}--\r\n'.encode()
+        data,_=request(TELEGRAM+config['token']+'/sendVideo','POST',body,{'Content-Type':'multipart/form-data; boundary='+boundary},timeout=180,publish=True)
+        if data.get('ok') is not True or not isinstance(data.get('result'),dict):raise PublishUncertain('Telegram did not confirm video posting. Check the channel.')
+        result=data['result']
+    else:result=telegram_call(config['token'],'sendMessage',{'chat_id':config['chat_id'],'text':caption},publish=True)
+    mid=result.get('message_id');chat=result.get('chat',{})
+    if type(mid)!=int or mid<=0 or chat.get('id')!=config['chat_id']:raise PublishUncertain('Telegram post identity could not be confirmed. Check the channel.')
+    username=chat.get('username','')
+    url=f'https://t.me/{username}/{mid}' if isinstance(username,str) and re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{4,31}',username) else f'https://t.me/c/{str(config["chat_id"])[4:]}/{mid}'
+    return {'id':str(config['chat_id'])+':'+str(mid),'url':url,'detail':'Telegram channel post confirmed'}

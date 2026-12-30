@@ -16,7 +16,7 @@ async function token(){const r=await response(await fetch('/api/status'));return
 async function action(name,data){return response(await fetch('/api/social/'+name,{method:'POST',headers:{'Content-Type':'application/json','X-UGN-Token':await token()},body:JSON.stringify(data)}));}
 async function copyText(text){try{await navigator.clipboard.writeText(text);}catch(e){showError('Clipboard unavailable. Select and copy the displayed caption.');}}
 function option(label,value){const o=E('option','',label);o.value=value;return o;}
-function captionVariant(p,platform){const cap=p.caption;if(platform!=='x'&&platform!=='bluesky')return cap;const max=platform==='x'?280:300;if(Array.from(cap).length<=max)return cap;const url=state.brands[p.brand].site;if(!url||!cap.includes(url)||url.length>max-3)return Array.from(cap).slice(0,max-1).join('').trimEnd()+'…';return Array.from(cap.replace(url,'').trim()).slice(0,max-url.length-3).join('').trimEnd()+'…\n'+url;}
+function captionVariant(p,platform){const cap=p.caption;if(!['x','bluesky','telegram'].includes(platform))return cap;const max={x:280,bluesky:300,telegram:1024}[platform];if(Array.from(cap).length<=max)return cap;const url=state.brands[p.brand].site;if(!url||!cap.includes(url)||url.length>max-3)return Array.from(cap).slice(0,max-1).join('').trimEnd()+'…';return Array.from(cap.replace(url,'').trim()).slice(0,max-url.length-3).join('').trimEnd()+'…\n'+url;}
 function updateCount(){$('captionCount').textContent=$('campaignCaption').value.length+' / 1800';}
 $('campaignCaption').addEventListener('input',updateCount);
 $('copyCaption').addEventListener('click',()=>copyText($('campaignCaption').value));
@@ -67,12 +67,15 @@ addCue();$('addCue').onclick=addCue;
 function cues(){return Array.from($('captionCues').children,row=>{const [start,end]=row.querySelectorAll('input');return {start:start.value===''?null:Number(start.value),end:end.value===''?null:Number(end.value),text:row.querySelector('textarea').value};});}
 $('exportSrt').onclick=async()=>{try{const d=await action('captions-srt',{cues:cues()}),u=URL.createObjectURL(new Blob([d.srt],{type:'text/plain;charset=utf-8'})),a=E('a');a.download='ugn-captions.srt';a.href=u;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000);$('subtitleMessage').textContent='SRT exported.';}catch(e){$('subtitleMessage').textContent=e.message;}};
 $('burnCaptions').onclick=async()=>{const b=$('burnCaptions');b.disabled=true;$('subtitleMessage').textContent='Rendering captions locally…';try{const d=await action('burn-captions',{asset:$('campaignAsset').value,cues:cues()});await refresh(true);$('campaignAsset').value=d.asset;setAssetPreview();$('subtitleMessage').textContent='Captioned video selected. Save your draft when ready.';}catch(e){$('subtitleMessage').textContent=e.message;}finally{b.disabled=!$('campaignAsset').value;}};
+$('refreshVoices').onclick=async()=>{try{const r=await response(await fetch('/api/social/voices'));const v=$('narrationVoice');v.replaceChildren(option('Default Windows voice',''),...r.voices.map(v=>option(v,v)));$('narrationMessage').textContent=r.voices.length?r.voices.length+' installed voices found.':'No Windows desktop voices detected.';}catch(e){$('narrationMessage').textContent=e.message;}};
+async function createNarration(mode){$('narrationWav').disabled=true;$('narrationVideo').disabled=true;$('narrationMessage').textContent='Generating local speech…';$('narrationDownload').hidden=true;try{const d=await action('narration',{mode,asset:$('campaignAsset').value,text:$('narrationText').value,voice:$('narrationVoice').value,rate:Number($('narrationRate').value)});if(d.asset){await refresh(true);$('campaignAsset').value=d.asset;setAssetPreview();}else{$('narrationDownload').href=d.url;$('narrationDownload').hidden=false;}$('narrationMessage').textContent='Narration ready ('+d.duration.toFixed(1)+' seconds).';}catch(e){$('narrationMessage').textContent=e.message;}finally{$('narrationWav').disabled=false;$('narrationVideo').disabled=!$('campaignAsset').value;}}
+$('narrationWav').onclick=()=>createNarration('wav');$('narrationVideo').onclick=()=>{if(confirm('Replace the selected video audio in a separate copy? The original is preserved.'))createNarration('video');};
 function setAssetPreview(){
  const id=$('campaignAsset').value,a=state?.assets.find(x=>x.id===id),v=$('assetPreview');
  if(a){v.hidden=false;if(v.getAttribute('src')!==a.url)v.src=a.url;$('autoRender').checked=false;if(a.id.startsWith('g:'))$('ytSynthetic').checked=true;}
  else{v.hidden=true;v.removeAttribute('src');}
  const dl=$('downloadAsset');dl.hidden=!a;if(a){dl.href=a.url;dl.download=(a.name.replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,80)||'ugn-video')+'.mp4';}else dl.removeAttribute('href');
- $('autoPromptBox').hidden=!$('autoRender').checked;$('reformatBox').hidden=!a;$('burnCaptions').disabled=!a;
+ $('autoPromptBox').hidden=!$('autoRender').checked;$('reformatBox').hidden=!a;$('burnCaptions').disabled=!a;$('narrationVideo').disabled=!a;
 }
 $('campaignAsset').addEventListener('change',setAssetPreview);
 $('reformatAsset').addEventListener('click',async()=>{
@@ -176,7 +179,7 @@ function campaignCard(p){
  if(allDraft){
   controls.append(button('Edit',()=>edit(p)));
   controls.append(button('Review & schedule',()=>{
-   const auto=p.targets.filter(t=>t.mode==='auto').map(t=>state.platforms[t.platform].name).join(', ');
+   const auto=p.targets.filter(t=>t.mode==='auto').map(t=>state.platforms[t.platform].name+(t.platform==='telegram'?' — '+(state.telegram_destinations?.[p.brand]||'Not connected'):'')).join(', ');
    const q='Schedule "'+p.title+'" for '+dateLabel(p.due)+'?\n\n'+(auto?'Automatic upload: '+auto+'\nYouTube visibility: '+p.privacy+'; made for kids: '+(p.made_for_kids?'yes':'no')+'; synthetic disclosure: '+(p.synthetic?'yes':'no')+'\nOnly approved connections will receive uploads.':'Manual destinations will be marked ready; no automatic upload.')+'\n'+(p.render?'A local AI video will be queued.\n':'')+'\nCaption:\n'+p.caption;
    perform('schedule',{id:p.id,confirm:true},q);
   },'tiny positive'));
@@ -218,17 +221,18 @@ $('profileForm').addEventListener('submit',async e=>{
 function renderConnections(){
  const b=$('connectionBrand').value,c=state.connections[b]||{};
  for(const [key,id] of [['discord','discordState'],['youtube','youtubeState'],['bluesky','blueskyState']]){const n=$(id);n.className='chip'+(c[key]?' ok':'');n.textContent=c[key]?'Credentials saved':'Not connected';}
- $('disconnectDiscord').disabled=!c.discord;$('disconnectYoutube').disabled=!c.youtube;$('disconnectBluesky').disabled=!c.bluesky;
+ $('disconnectDiscord').disabled=!c.discord;$('disconnectYoutube').disabled=!c.youtube;$('disconnectBluesky').disabled=!c.bluesky;$('disconnectTelegram').disabled=!c.telegram;$('telegramState').textContent=c.telegram?'Credentials saved':'Not connected';$('telegramDestination').textContent=state.telegram_destinations?.[b]||'';
  const box=$('manualPlatforms');box.replaceChildren();
  for(const [key,meta] of Object.entries(state.platforms)){if(meta.auto)continue;const n=E('div','manualitem');n.append(E('strong','',meta.name),E('p','',meta.note),link('Open ↗',meta.url));box.append(n);}
 }
-$('connectionBrand').addEventListener('change',()=>{showError('','connectionError');$('discordWebhook').value='';$('blueskyHandle').value='';$('blueskyPassword').value='';renderConnections();});
+$('connectionBrand').addEventListener('change',()=>{showError('','connectionError');$('discordWebhook').value='';$('blueskyHandle').value='';$('blueskyPassword').value='';$('telegramToken').value='';$('telegramChannel').value='';renderConnections();});
 $('saveDiscord').addEventListener('click',async()=>{
  try{await action('discord',{brand:$('connectionBrand').value,webhook:$('discordWebhook').value.trim()});$('discordWebhook').value='';showError('','connectionError');await refresh(true);}
  catch(e){showError(e.message,'connectionError');}
 });
 $('saveBluesky').addEventListener('click',async()=>{const b=$('saveBluesky');b.disabled=true;try{await action('bluesky',{brand:$('connectionBrand').value,handle:$('blueskyHandle').value.trim(),password:$('blueskyPassword').value.trim()});$('blueskyPassword').value='';showError('','connectionError');await refresh(true);}catch(e){showError(e.message,'connectionError');}finally{b.disabled=false;}});
-for(const [key,id] of [['discord','disconnectDiscord'],['youtube','disconnectYoutube'],['bluesky','disconnectBluesky']])$(id).addEventListener('click',async()=>{
+$('saveTelegram').onclick=async()=>{const b=$('saveTelegram');b.disabled=true;try{await action('telegram',{brand:$('connectionBrand').value,token:$('telegramToken').value.trim(),channel:$('telegramChannel').value.trim()});$('telegramToken').value='';showError('','connectionError');await refresh(true);}catch(e){showError(e.message,'connectionError');}finally{b.disabled=false;}};
+for(const [key,id] of [['discord','disconnectDiscord'],['youtube','disconnectYoutube'],['bluesky','disconnectBluesky'],['telegram','disconnectTelegram']])$(id).addEventListener('click',async()=>{
  if(!confirm('Remove the local '+key+' connection? Pending campaigns assigned to it will require review.'))return;
  try{await action('disconnect',{brand:$('connectionBrand').value,platform:key});await refresh(true);}
  catch(e){showError(e.message,'connectionError');}
@@ -238,7 +242,7 @@ async function refresh(force=false){
   state=await response(await fetch('/api/social/state'));
   const ps=JSON.stringify(state.brands);if(ps!==profileSignature){profileSignature=ps;fillBrands();renderProfiles();}
   if(!initialized){reset();if(Object.keys(state.brands).length)generatedCopy();else document.querySelector('[data-tab="profiles"]').click();initialized=true;}
-  const next=JSON.stringify([state.brands,state.posts,state.assets,state.connections]);
+  const next=JSON.stringify([state.brands,state.posts,state.assets,state.connections,state.telegram_destinations]);
   if(force||next!==signature){signature=next;refreshAssets();renderMetrics();renderWeek();renderList();renderConnections();}
   $('socialNotice').hidden=true;
  }catch(e){$('socialNotice').hidden=false;$('socialNotice').textContent='Local manager connection lost. Restart the application. '+e.message;}

@@ -251,12 +251,20 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/status': return self.json(200,s.status())
         marketing=getattr(self.server,'marketing',None)
         if marketing and path=='/api/marketing/state':return self.json(200,marketing.snapshot())
+        if marketing and path=='/api/marketing/recommendations':
+            from marketing import recommendations
+            try:return self.json(200,recommendations(marketing.snapshot()['metrics'],parse_qs(urlsplit(self.path).query).get('campaign',[''])[0]))
+            except ValueError as e:return self.json(400,{'error':str(e)})
         if path=='/api/jobs':
             with s.lock: return self.json(200,{'jobs':[j for j in reversed(s.jobs) if j.get('kind')!='image']})
         if path=='/api/images':
             with s.lock:return self.json(200,{'jobs':[j for j in reversed(s.jobs) if j.get('kind')=='image'],'checkpoints':checkpoints(s.comfy),'engine_enabled':s.enabled})
         social=getattr(self.server,'social',None)
         if social and path=='/api/social/state':return self.json(200,social.snapshot())
+        if social and path=='/api/social/voices':
+            from narration import voices
+            return self.json(200,{'voices':voices()})
+        if social and re.fullmatch(r'/narration/[0-9a-f]{32}\.wav',path):return self.file(social.narrations/path.rsplit('/',1)[-1],attachment=True)
         if social and path=='/api/social/reports':
             from campaigns import campaign_reports
             snaps=marketing.snapshot()['public_stats'] if marketing else []
@@ -346,6 +354,7 @@ class Handler(BaseHTTPRequestHandler):
                 if action=='profile':return self.json(201,{'brand':social.add_profile(data)})
                 if action=='profile-update':social.update_profile(data.get('id'),data);return self.json(200,{'ok':True})
                 if action=='draft':return self.json(201,{'post':social.save_draft(data)})
+                if action=='narration':return self.json(201,social.narration(data))
                 if action=='captions-srt':
                     from captions import srt
                     return self.json(200,{'srt':srt(data.get('cues'))})
@@ -365,6 +374,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif action=='delete':social.delete_draft(data.get('id'))
                 elif action=='discord':social.connect_discord(data.get('brand'),data.get('webhook'))
                 elif action=='bluesky':social.connect_bluesky(data.get('brand'),data.get('handle'),data.get('password'))
+                elif action=='telegram':social.connect_telegram(data.get('brand'),data.get('token'),data.get('channel'))
                 elif action=='disconnect':social.disconnect(data.get('brand'),data.get('platform'))
                 else:return self.json(404,{'error':'Unknown social action.'})
                 return self.json(200,{'ok':True})

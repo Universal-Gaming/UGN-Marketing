@@ -10,6 +10,7 @@ from marketing import Marketing
 from storyboards import Storyboards
 from test_marketing import HTML
 from test_preview3 import DID, URI, SESSION
+from test_preview7 import CFG,TOKEN
 
 ROOT=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as d:
@@ -19,7 +20,7 @@ with tempfile.TemporaryDirectory() as d:
     manager=SocialManager(s,False);server.social=manager;server.marketing=Marketing(s.data);server.storyboards=Storyboards(manager,False)
     th=threading.Thread(target=server.serve_forever,daemon=True);th.start()
     try:
-        with patch('marketing.fetch_page',return_value=('https://example.com/',HTML,len(HTML))), patch('social.bluesky_session',return_value=SESSION), patch('publishers.bluesky_stats',return_value={'platform':'bluesky','id':URI,'url':'https://bsky.app/profile/'+DID+'/post/3abc123','counts':{'Likes':8,'Replies':None,'Reposts':2,'Quotes':0}}), sync_playwright() as pw:
+        with patch('marketing.fetch_page',return_value=('https://example.com/',HTML,len(HTML))), patch('social.bluesky_session',return_value=SESSION), patch('social.telegram_credentials',return_value=CFG), patch('narration.voices',return_value=['Example offline voice']), patch('publishers.bluesky_stats',return_value={'platform':'bluesky','id':URI,'url':'https://bsky.app/profile/'+DID+'/post/3abc123','counts':{'Likes':8,'Replies':None,'Reposts':2,'Quotes':0}}), sync_playwright() as pw:
             browser=pw.chromium.launch(headless=True)
             page=browser.new_page(viewport={'width':1440,'height':900},accept_downloads=True)
             errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
@@ -61,6 +62,12 @@ with tempfile.TemporaryDirectory() as d:
             page.locator('#blueskyPassword').fill('aaaa-bbbb-cccc-dddd')
             page.locator('#saveBluesky').click()
             expect(page.locator('#blueskyState')).to_have_text('Credentials saved')
+            page.locator('#telegramToken').fill(TOKEN)
+            page.locator('#telegramChannel').fill('@examplechannel')
+            page.locator('#saveTelegram').click()
+            expect(page.locator('#telegramState')).to_have_text('Credentials saved')
+            expect(page.locator('#telegramDestination')).to_contain_text('Example Channel')
+            expect(page.locator('#telegramToken')).to_have_value('')
             page.locator('[data-tab="seo"]').first.click()
             page.locator('#seoUrl').fill('https://example.com/')
             page.locator('#runSeo').click()
@@ -76,6 +83,9 @@ with tempfile.TemporaryDirectory() as d:
             page.locator('#metric-clicks').fill('7')
             page.locator('#metricForm button[type=submit]').click()
             expect(page.locator('#analyticsCards')).to_contain_text('7.00%')
+            page.locator('#recommendCampaign').select_option('Launch')
+            page.locator('#recommendRun').click()
+            expect(page.locator('#recommendResults')).to_contain_text('At least two platforms')
             with page.expect_download() as result:page.locator('#exportMetrics').click()
             assert result.value.suggested_filename.endswith('.csv')
             page.locator('#statsUrl').fill('https://bsky.app/profile/'+DID+'/post/3abc123')
@@ -91,6 +101,10 @@ with tempfile.TemporaryDirectory() as d:
             page.locator('#watchList').get_by_role('button',name='Remove monitor').click()
             expect(page.locator('#watchList')).to_contain_text('No monitored posts yet')
             page.locator('[data-tab="planner"]').first.click()
+            page.locator('#narrationBox summary').click()
+            page.locator('#refreshVoices').click()
+            expect(page.locator('#narrationVoice')).to_contain_text('Example offline voice')
+            expect(page.locator('#narrationVideo')).to_be_disabled()
             page.locator('#subtitleBox summary').click()
             page.locator('#captionCues textarea').first.fill('Original campaign subtitle')
             with page.expect_download() as result:page.locator('#exportSrt').click()

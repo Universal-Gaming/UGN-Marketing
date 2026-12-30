@@ -8,7 +8,7 @@ from urllib.parse import urlsplit,urljoin,urlunsplit,parse_qsl,urlencode
 MAX_HTML=2*1024*1024
 METRICS=('impressions','clicks','engagements','conversions')
 COLUMNS=('date','platform','campaign',*METRICS)
-PLATFORMS=('discord','youtube','tiktok','instagram','facebook','x','reddit','bluesky','website','other')
+PLATFORMS=('discord','youtube','tiktok','instagram','facebook','x','reddit','bluesky','telegram','website','other')
 
 def safe_url(value):
     if not isinstance(value,str) or len(value)>2048 or any(c.isspace() or ord(c)<32 for c in value):raise ValueError('Enter a valid public website URL.')
@@ -143,6 +143,29 @@ def summary(rows):
     totals['ctr']=round(100*totals['clicks']/totals['impressions'],2) if totals['impressions'] else None
     totals['engagement_rate']=round(100*totals['engagements']/totals['impressions'],2) if totals['impressions'] else None
     return totals
+
+def recommendations(rows,campaign):
+    """Descriptive comparisons only, no inferred reach or causal claims."""
+    if not isinstance(campaign,str) or not campaign.strip() or len(campaign)>100:raise ValueError('Choose a measured campaign.')
+    subset=[r for r in rows if r['campaign']==campaign]
+    if not subset:return {'campaign':campaign,'rows':0,'platforms':[],'advice':['Record or import measurements for this campaign before comparing performance.']}
+    platforms=[]
+    for key in sorted({r['platform'] for r in subset}):
+        rr=[r for r in subset if r['platform']==key];tot=summary(rr)
+        platforms.append({'platform':key,'days':len({r['date'] for r in rr}),**tot})
+    eligible=[r for r in platforms if r['impressions']>=100 and r['clicks']<=r['impressions']]
+    advice=[]
+    if len(eligible)>=2:
+        best=max(eligible,key=lambda r:r['ctr']);worst=min(eligible,key=lambda r:r['ctr'])
+        if best['ctr']>worst['ctr']:
+            advice.append(f"{best['platform']} has the highest observed CTR ({best['ctr']:.2f}%) among platforms with at least 100 recorded impressions; {worst['platform']} is at {worst['ctr']:.2f}%. Test a new hook or CTA on the lower observed platform; do not assume the platform caused the difference.")
+        else:advice.append('Eligible platforms have equal recorded CTR. Test one creative variable at a time and gather more observations.')
+    else:advice.append('At least two platforms with 100 recorded impressions and consistent click counts are needed for this descriptive CTR comparison.')
+    if any(r['clicks']>r['impressions'] for r in platforms):advice.append('Some click totals exceed impressions. Verify metric definitions and imports before comparing CTR.')
+    if all(r['conversions']==0 for r in platforms):advice.append('No conversions are recorded. Set a measurable goal and record conversions before judging results.')
+    else:advice.append('Review recorded conversions alongside traffic and tracking completeness; different attribution rules can affect counts.')
+    advice.append('Use comparable reporting periods and audiences, retain UTM links, and compare future measurements against this baseline. These are suggestions, not forecasts.')
+    return {'campaign':campaign,'rows':len(subset),'first':min(r['date'] for r in subset),'last':max(r['date'] for r in subset),'platforms':platforms,'advice':advice}
 
 class Marketing:
     def __init__(self,data):

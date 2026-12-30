@@ -2,7 +2,7 @@
 from __future__ import annotations
 import copy, datetime as dt, hashlib, hmac, json, math, os, re, secrets, shutil, subprocess, tempfile, threading, time, uuid, zipfile
 from pathlib import Path
-from publishers import check_webhook, discord_publish, youtube_publish, bluesky_publish, bluesky_session, bluesky_credentials, private_write, private_read, PublishRejected, PublishUncertain, MAX_VIDEO
+from publishers import check_webhook, discord_publish, youtube_publish, bluesky_publish, bluesky_session, bluesky_credentials, telegram_credentials, telegram_publish, private_write, private_read, PublishRejected, PublishUncertain, MAX_VIDEO
 
 from profiles import load_profiles,save_profiles,profile_values,profile_id
 
@@ -14,6 +14,7 @@ PLATFORMS={
  'facebook':{'name':'Facebook','auto':False,'url':'https://www.facebook.com/','note':'Manual upload · Page API not connected'},
  'x':{'name':'X','auto':False,'url':'https://x.com/compose/post','note':'Manual composer · API not connected'},
  'reddit':{'name':'Reddit','auto':False,'url':'https://www.reddit.com/submit','note':'Manual composer · respect subreddit rules'},
+ 'telegram':{'name':'Telegram','auto':True,'url':'https://web.telegram.org/','note':'Owned broadcast channel · bot text or MP4 up to 20 MiB'},
  'bluesky':{'name':'Bluesky','auto':True,'url':'https://bsky.app/','note':'Official API · text and links only; media manual'}
 }
 ID=re.compile(r'^[0-9a-f]{32}$')
@@ -21,8 +22,8 @@ def new_id():return uuid.uuid4().hex
 def account_brand(brand):return brand
 
 def caption_for(brand,caption,platform,brands):
-    if platform not in ('x','bluesky'):return caption
-    limit=280 if platform=='x' else 300
+    if platform not in ('x','bluesky','telegram'):return caption
+    limit={'x':280,'bluesky':300,'telegram':1024}[platform]
     if len(caption)<=limit:return caption
     link=brands[brand]['site']
     if not link or link not in caption or len(link)>limit-3:return caption[:limit-1].rstrip()+'…'
@@ -67,8 +68,8 @@ def validate(payload,brands):
 
 class SocialManager:
     def __init__(self,studio,start_worker=True):
-        self.studio=studio;self.data=studio.data;self.db=self.data/'social.json';self.uploads=self.data/'social-assets';self.exports=self.data/'exports';self.private=self.data/'private'
-        for p in (self.uploads,self.exports,self.private):p.mkdir(exist_ok=True)
+        self.studio=studio;self.data=studio.data;self.db=self.data/'social.json';self.uploads=self.data/'social-assets';self.exports=self.data/'exports';self.private=self.data/'private';self.narrations=self.data/'narrations'
+        for p in (self.uploads,self.exports,self.private,self.narrations):p.mkdir(exist_ok=True)
         self.lock=threading.RLock();self.montage_lock=threading.Lock();self.review_key=secrets.token_bytes(32);self.ai_lock=threading.Lock();self.wake=threading.Event();self.stop=False
         saved=json.loads(self.db.read_text(encoding='utf-8')) if self.db.exists() else {'posts':[],'assets':[]}
         self.posts=saved['posts'];self.assets=saved['assets'];self.brands=load_profiles(self.data)
@@ -115,7 +116,10 @@ class SocialManager:
         c=self.config(brand,key)
         return hashlib.sha256(json.dumps(c,sort_keys=True).encode()).hexdigest() if c else None
     def connections(self):
-        return {b:{p:bool(self.config(b,p)) for p in ('discord','youtube','bluesky')} for b in self.brands}
+        return {b:{p:bool(self.config(b,p)) for p in ('discord','youtube','bluesky','telegram')} for b in self.brands}
+    def telegram_destination(self,brand):
+        c=self.config(brand,'telegram')
+        return (str(c.get('channel_title','Channel'))+' ('+str(c.get('chat_id',''))+')') if c else ''
     def connect_discord(self,brand,webhook):
         if brand not in self.brands:raise ValueError('Unknown brand.')
         url=check_webhook(webhook)
@@ -129,8 +133,36 @@ class SocialManager:
         with self.lock:
             if any(p['brand']==brand and any(t['platform']=='bluesky' and t['status']=='sending' for t in p['targets']) for p in self.posts):raise ValueError('Wait for active upload to finish.')
             private_write(self.credential_path(brand,'bluesky'),config)
+    def connect_telegram(self,brand,token,channel):
+        if brand not in self.brands:raise ValueError('Unknown brand.')
+        try:config=telegram_credentials(token,channel)
+        except PublishRejected as e:raise ValueError(str(e)) from None
+        with self.lock:
+            if any(p['brand']==brand and any(t['platform']=='telegram' and t['status']=='sending' for t in p['targets']) for p in self.posts):raise ValueError('Wait for active upload to finish.')
+            private_write(self.credential_path(brand,'telegram'),config)
+    def narration(self,data):
+        from narration import synthesize,mux
+        mode=data.get('mode')
+        if mode not in ('wav','video'):raise ValueError('Choose narration WAV or video.')
+        src=None
+        if mode=='video':
+            with self.lock:src=self.asset_path(data.get('asset'))
+            if not src or src.stat().st_size>MAX_VIDEO:raise ValueError('Choose an available MP4 under 100 MiB.')
+        if not self.montage_lock.acquire(blocking=False):raise ValueError('Another media edit is in progress.')
+        nid=new_id();voicefile=self.narrations/(nid+'.wav')
+        try:
+            with tempfile.TemporaryDirectory(dir=self.narrations) as temp:
+                wav=Path(temp)/'voice.wav';duration=synthesize(data,wav)
+                if mode=='wav':wav.replace(voicefile);return {'url':'/narration/'+nid+'.wav','duration':duration}
+                out=Path(temp)/'video.mp4';mux(src,wav,out,duration)
+                if not out.is_file() or not 0<out.stat().st_size<=MAX_VIDEO:raise ValueError('Narrated video exceeds 100 MiB.')
+                dest=self.uploads/(nid+'.mp4');out.replace(dest)
+                with self.lock:self.assets.append({'id':nid,'name':'Narrated promo','size':dest.stat().st_size,'created':time.time(),'synthetic':True,'type':'Narrated MP4'});self.save()
+                return {'asset':'u:'+nid,'duration':duration}
+        finally:self.montage_lock.release()
+
     def disconnect(self,brand,platform):
-        if brand not in self.brands or platform not in ('discord','youtube','bluesky'):raise ValueError('Invalid connection.')
+        if brand not in self.brands or platform not in ('discord','youtube','bluesky','telegram'):raise ValueError('Invalid connection.')
         with self.lock:
             # Never change an account during a confirmed in-flight attempt.
             if any(account_brand(p['brand'])==account_brand(brand) and any(t['platform']==platform and t['status']=='sending' for t in p['targets']) for p in self.posts):raise ValueError('Wait for active upload to finish.')
@@ -314,7 +346,7 @@ class SocialManager:
             ticket=hmac.new(self.review_key,json.dumps([prepared,[self.brands[p['brand']] for p in prepared]],sort_keys=True,ensure_ascii=False).encode(),hashlib.sha256).hexdigest()
             items=[]
             for p in prepared:
-                items.append({'id':p['id'],'title':p['title'],'brand':self.brands[p['brand']]['name'],'due':p['due'],'asset':p['asset'],'render':p['render'],'prompt':p['prompt'] if p['render'] else '', 'privacy':p['privacy'],'made_for_kids':p['made_for_kids'],'synthetic':p['synthetic'],'targets':[{'platform':t['platform'],'mode':t['mode'],'caption':caption_for(p['brand'],p['caption'],t['platform'],self.brands)} for t in p['targets']]})
+                items.append({'id':p['id'],'title':p['title'],'brand':self.brands[p['brand']]['name'],'due':p['due'],'asset':p['asset'],'render':p['render'],'prompt':p['prompt'] if p['render'] else '', 'privacy':p['privacy'],'made_for_kids':p['made_for_kids'],'synthetic':p['synthetic'],'targets':[{'platform':t['platform'],'mode':t['mode'],'caption':caption_for(p['brand'],p['caption'],t['platform'],self.brands),'destination':self.telegram_destination(p['brand']) if t['platform']=='telegram' and t['mode']=='auto' else ''} for t in p['targets']]})
             return ticket,items,prepared
 
     def bulk_schedule(self,group,ticket,confirm):
@@ -379,7 +411,7 @@ class SocialManager:
             posts=copy.deepcopy(self.posts)
             for p in posts:
                 for t in p['targets']:t.pop('account',None)
-            return {'brands':copy.deepcopy(self.brands),'platforms':PLATFORMS,'posts':posts,'assets':self.asset_list(),'connections':self.connections(),'engine_available':self.studio.enabled}
+            return {'brands':copy.deepcopy(self.brands),'platforms':PLATFORMS,'posts':posts,'assets':self.asset_list(),'connections':self.connections(),'telegram_destinations':{b:self.telegram_destination(b) for b in self.brands},'engine_available':self.studio.enabled}
 
     def export(self,id,platform):
         with self.lock:
@@ -451,6 +483,7 @@ class SocialManager:
             try:
                 if key=='discord':receipt=discord_publish(cfg['webhook'],caption,media)
                 elif key=='bluesky':receipt=bluesky_publish(cfg,caption,media)
+                elif key=='telegram':receipt=telegram_publish(cfg,caption,media)
                 else:receipt=youtube_publish(cfg,p,caption,media)
                 update={'status':'published','receipt':receipt,'detail':receipt['detail'],'finished':time.time()}
             except PublishRejected as e:update={'status':'failed','detail':str(e),'finished':time.time()}

@@ -1,4 +1,4 @@
-# UGN Marketing — Community Preview 6
+# UGN Marketing — Community Preview 7
 **UGN Studios · Create. Promote. Grow.**
 
 A free, Windows-first, local-first marketing workstation combining the original UGN AI Video Generator and Social Media Manager. No UGN account, subscription, hosted server, telemetry, or shared community database. Each ZIP starts with zero communities, zero campaigns and zero credentials. Extract every release into its own writable folder; do not overwrite an earlier release if you want a fresh start.
@@ -17,6 +17,9 @@ The portable Windows ZIP includes Python 3.12 for the basic manager; simply run 
 - Campaign link builder: generate UTM-tagged URLs without removing unrelated query parameters or fragments. Existing analytics must be configured separately to measure visits.
 - Analytics: record daily campaign/platform measurements or import a CSV using the supplied template. Identical date/platform/campaign records are replaced, so repeated imports do not double-count. Filter, compare impressions, calculate CTR/engagement rate and export CSV. No invented counts and no automatic platform analytics API.
 - Graphics Studio: choose landscape, square or vertical PNG artwork; customize text, theme and optional local background. Text/theme settings are stored in the installation. The optional background is session-only; download your PNG before closing. This is a template designer, not AI image generation. Upload artwork directly to your chosen platform.
+- **Preview 7:** Telegram owned broadcast channel integration using a BotFather token, administrator post permission verification and exact numeric channel binding. Text or MP4 up to the app’s 20 MiB cap; captions limited to 1024 characters. No direct messages or recipient discovery. Failed/uncertain posts require review.
+- **Preview 7:** Windows-installed desktop speech voices generate offline WAV narration or replace the audio in a separate MP4 copy. Requires a compatible installed voice; video mux requires FFmpeg and narration must fit the video. No voice cloning, cloud TTS or added music.
+- **Preview 7:** descriptive campaign recommendations from manually entered/imported metrics; compares recorded CTR only with at least two platforms each with 100 measured impressions and consistent counts. No inferred attribution, forecasts, or fake data.
 - **Preview 6:** optional local Ollama campaign writing generates distinct daily drafts from a verified brief (requires downloaded model, local-only mode, and user confirmation; review factual claims). Failed/incomplete batches save nothing.
 - **Preview 6:** approve remaining grouped drafts together, after reviewing the exact per-destination captions, modes, media and privacy settings. Any changed draft or connected account invalidates the review. Drafts start manual; edit destinations individually before review if automatic publishing is desired.
 - **Preview 6:** timed plain-text caption editor exports SRT or burns captions into a new MP4 with FFmpeg/libass; original files remain untouched, source audio is retained where present.
@@ -75,3 +78,6 @@ The GitHub Actions workflow tests the source and builds a separate x64 Windows Z
 
 - Ollama local-only mode: https://docs.ollama.com/faq
 - FFmpeg subtitle filter: https://ffmpeg.org/ffmpeg-filters.html#subtitles
+
+- Telegram Bot API: https://core.telegram.org/bots/api
+- Windows speech synthesis: https://learn.microsoft.com/en-us/dotnet/api/system.speech.synthesis.speechsynthesizer

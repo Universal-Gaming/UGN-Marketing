@@ -2,7 +2,7 @@
 (() => {
 const by=id=>document.getElementById(id);
 const node=(tag,text='',cls='')=>{let n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
-const platforms=['discord','youtube','tiktok','instagram','facebook','x','reddit','bluesky','website','other'];
+const platforms=['discord','youtube','tiktok','instagram','facebook','x','reddit','bluesky','telegram','website','other'];
 const numbers=['impressions','clicks','engagements','conversions'];
 const columns=['date','platform','campaign',...numbers];
 const state={audits:[],links:[],metrics:[]};let currentAudit=null,loaded=false;
@@ -40,6 +40,7 @@ function rows(){return state.metrics.filter(r=>by('analyticsFilter').value==='al
 function totals(rr){return Object.fromEntries(numbers.map(k=>[k,rr.reduce((a,r)=>a+r[k],0)]));}
 function metricCard(key,value){let d=node('div','','metriccard');d.append(node('span',key),node('strong',value));return d;}
 function renderMetrics(){
+ const select=by('recommendCampaign'),current=select.value;select.replaceChildren(new Option('Choose campaign',''),...Array.from(new Set(state.metrics.map(r=>r.campaign))).sort().map(c=>new Option(c,c)));if(Array.from(select.options).some(o=>o.value===current))select.value=current;
  const rr=rows(),t=totals(rr);const cards=by('analyticsCards');cards.replaceChildren(metricCard('Impressions',t.impressions.toLocaleString()),metricCard('Clicks',t.clicks.toLocaleString()),metricCard('CTR',t.impressions?(100*t.clicks/t.impressions).toFixed(2)+'%':'—'),metricCard('Engagements',t.engagements.toLocaleString()),metricCard('Conversions',t.conversions.toLocaleString()),metricCard('Engagement rate',t.impressions?(100*t.engagements/t.impressions).toFixed(2)+'%':'—'));
  const chart=by('metricChart');chart.replaceChildren();const group=platforms.map(p=>({p,t:totals(rr.filter(r=>r.platform===p))})).filter(x=>Object.values(x.t).some(n=>n>0));const max=Math.max(1,...group.map(x=>x.t.impressions));
  if(!group.length)chart.append(node('p','No measured performance yet. Add or import results.','quiet'));
@@ -49,6 +50,7 @@ function renderMetrics(){
  if(rr.length>150)list.append(node('p','Showing latest 150 rows; export includes all filtered rows.','hint'));
 }
 by('analyticsFilter').addEventListener('change',renderMetrics);
+by('recommendRun').onclick=async()=>{const box=by('recommendResults');box.replaceChildren();try{if(!by('recommendCampaign').value)throw Error('Choose a recorded campaign.');const r=await fetch('/api/marketing/recommendations?campaign='+encodeURIComponent(by('recommendCampaign').value)),d=await r.json();if(!r.ok)throw Error(d.error);if(d.rows)box.append(node('p',d.rows+' measurements · '+d.first+' to '+d.last,'hint'));for(const p of d.platforms)box.append(node('p',p.platform+' · '+p.impressions.toLocaleString()+' impressions · CTR '+(p.ctr===null?'Unavailable':p.ctr+'%')+' · '+p.conversions+' conversions'));for(const a of d.advice)box.append(node('p',a));}catch(e){box.append(node('p',e.message,'hint'));}};
 by('metricForm').addEventListener('submit',async e=>{e.preventDefault();msg('metricError');let r={date:by('metricDate').value,platform:by('metricPlatform').value,campaign:by('metricCampaign').value};for(const k of numbers)r[k]=Number(by('metric-'+k).value);try{Object.assign(state,await act('metric',r));renderMetrics();}catch(err){msg('metricError',err.message);}});
 function cell(value){let s=String(value);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';}
 by('exportMetrics').addEventListener('click',()=>saveFile('ugn-campaign-analytics.csv',columns.join(',')+'\r\n'+rows().map(r=>columns.map(k=>cell(r[k])).join(',')).join('\r\n'),'text/csv'));
