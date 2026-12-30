@@ -1,4 +1,4 @@
-name: Test and package UGN Marketing
+name: Verify and compile UGN Marketing
 on:
   push:
     branches: [main]
@@ -6,49 +6,52 @@ on:
 permissions:
   contents: read
 jobs:
-  portable-windows:
+  windows-verified:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: workspace
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install pillow imageio-ffmpeg==0.8.2 playwright
-      - run: python dependencies.py
-      - name: Install optional Whisper CPU for integration test
-        run: python model_setup.py --whisper
-        continue-on-error: true
-        timeout-minutes: 3
-      - run: python -m unittest discover -s tests -v
-        timeout-minutes: 5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: python -m pip install -r requirements.txt -r requirements-dev.txt
+      - run: npm ci
+        working-directory: workspace/web
+      - run: npm run build
+        working-directory: workspace/web
+      - run: python -m pytest -q
       - run: python -m playwright install chromium
       - run: python tests/browser_smoke.py
       - shell: pwsh
+        working-directory: .
         run: ./packaging/build-portable.ps1
+      - shell: pwsh
+        working-directory: .
+        run: ./packaging/build-exe.ps1
+      - shell: pwsh
+        working-directory: .
+        run: ./packaging/test-exe.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: UGN-Marketing-Preview-24-Windows-x64
-          path: dist/UGN-Marketing-Preview-24-Windows-x64.zip
+          name: UGN-Marketing-Preview-25-Windows-x64-EXE
+          path: dist/UGN-Marketing-Preview-25-Windows-x64.exe
           if-no-files-found: error
-
-  executable-windows:
-    runs-on: windows-latest
-    timeout-minutes: 8
+  linux-verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: workspace
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install pillow
-      - shell: pwsh
-        run: ./packaging/build-portable.ps1
-      - shell: pwsh
-        run: ./packaging/build-exe.ps1
-      - shell: pwsh
-        run: ./packaging/test-exe.ps1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: UGN-Marketing-Preview-24-Windows-x64-EXE
-          path: dist/UGN-Marketing-Preview-24-Windows-x64.exe
-          if-no-files-found: error
+      - run: python -m pip install -r requirements.txt -r requirements-dev.txt
+      - run: python -m pytest -q

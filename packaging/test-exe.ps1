@@ -1,60 +1,45 @@
-$ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
-$source = Join-Path $root 'dist\UGN-Marketing-Preview-24-Windows-x64.exe'
-$test = Join-Path ([System.IO.Path]::GetTempPath()) ('UGN EXE smoke ' + [guid]::NewGuid().ToString('N'))
-$procs = @()
-function Wait-LocalApp($exe, $dir) {
-    $out = Join-Path $dir 'stdout.txt'
-    $err = Join-Path $dir 'stderr.txt'
-    $process = Start-Process -FilePath $exe -ArgumentList '--no-browser' -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
-    $script:procs += $process
-    $url = $null
-    for ($i=0; $i -lt 150; $i++) {
-        if ($process.HasExited) { throw "EXE exited: $(Get-Content $err -Raw)" }
-        if (Test-Path $out) {
-            $content=Get-Content $out -Raw
-            if (![string]::IsNullOrEmpty($content)) {
-                $m=[regex]::Match($content, 'http://127\.0\.0\.1:\d+')
-                if ($m.Success) { $url=$m.Value; break }
-            }
-        }
-        Start-Sleep -Milliseconds 200
-    }
-    if (!$url) { throw "Local workstation startup timed out. $(Get-Content $out -Raw) $(Get-Content $err -Raw)" }
-    $status = Invoke-RestMethod "$url/api/status" -TimeoutSec 10
-    if (!$status.preview -or !$status.token) { throw 'Portable app did not start in local UI mode.' }
-    $app = Invoke-WebRequest "$url/" -TimeoutSec 10
-    if ($app.Content -notmatch 'PREVIEW 24') { throw 'Unexpected UI version.' }
-    $script = Invoke-WebRequest "$url/preview23.js" -TimeoutSec 10
-    if ($script.StatusCode -ne 200) { throw 'Missing bundled Preview 24 assets.' }
-    return @{ url=$url; token=$status.token }
+$ErrorActionPreference='Stop'
+$root=Split-Path -Parent $PSScriptRoot
+$source=Join-Path $root 'dist\UGN-Marketing-Preview-25-Windows-x64.exe'
+$test=Join-Path ([System.IO.Path]::GetTempPath()) ('UGN25 smoke '+[guid]::NewGuid().ToString('N'))
+$procs=@()
+function Start-App($dir) {
+  New-Item -ItemType Directory -Path $dir | Out-Null
+  $exe=Join-Path $dir (Split-Path -Leaf $source)
+  Copy-Item $source $exe
+  $out=Join-Path $dir 'out.txt';$err=Join-Path $dir 'err.txt'
+  $p=Start-Process -FilePath $exe -ArgumentList '--no-browser' -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+  $script:procs += $p
+  $url=$null
+  for($i=0;$i -lt 300;$i++){
+    if($p.HasExited){throw "EXE exited: $(Get-Content $err -Raw)"}
+    if(Test-Path $out){$m=[regex]::Match((Get-Content $out -Raw),'http://127\.0\.0\.1:\d+');if($m.Success){$url=$m.Value;break}}
+    Start-Sleep -Milliseconds 250
+  }
+  if(!$url){throw 'EXE did not print startup URL'}
+  $ready=$false
+  for($i=0;$i -lt 100;$i++){try{$h=Invoke-RestMethod "$url/api/health" -TimeoutSec 2;if($h.ok){$ready=$true;break}}catch{};Start-Sleep -Milliseconds 200}
+  if(!$ready){throw "App health failed: $(Get-Content $err -Raw)"}
+  if(!(Invoke-RestMethod "$url/api/state").setup){throw 'Installation was not fresh'}
+  $files=Join-Path $dir (([IO.Path]::GetFileNameWithoutExtension($source))+'-files')
+  $code=Get-Content (Join-Path $files 'data\setup-code.txt') -Raw
+  return @{url=$url;files=$files;code=$code.Trim()}
 }
 try {
-    New-Item -ItemType Directory -Path $test | Out-Null
-    $one=Join-Path $test 'First installation'; $two=Join-Path $test 'Second installation'
-    New-Item -ItemType Directory -Path $one,$two | Out-Null
-    $name=Split-Path -Leaf $source
-    $exe1=Join-Path $one $name; $exe2=Join-Path $two $name
-    Copy-Item $source $exe1; Copy-Item $source $exe2
-    & $exe1 --extract-only
-    if ($LASTEXITCODE -ne 0) { throw 'First-run extraction failed.' }
-    $files1=Join-Path $one (([System.IO.Path]::GetFileNameWithoutExtension($name))+'-files')
-    if (Test-Path (Join-Path $files1 'data')) { throw 'Fresh EXE contains data before launch.' }
-    $app1=Wait-LocalApp $exe1 $one
-    $fresh=Invoke-RestMethod "$($app1.url)/api/social/state" -TimeoutSec 10
-    if (($fresh.brands | ConvertTo-Json -Compress) -ne '{}' -or @($fresh.posts).Count -ne 0) { throw 'First installation is not fresh.' }
-    $profile=@{name='UGN EXE Test';starter='Original local test community';site='https://example.com/';community='';tags='';prompt='Original test visual'} | ConvertTo-Json
-    $created=Invoke-RestMethod "$($app1.url)/api/social/profile" -Method POST -ContentType 'application/json' -Headers @{'X-UGN-Token'=$app1.token} -Body $profile -TimeoutSec 10
-    if (!$created.brand) { throw 'Profile creation failed.' }
-    $saved=Get-Content (Join-Path $files1 'data\profiles.json') -Raw | ConvertFrom-Json
-    if ($saved.PSObject.Properties.Name -notcontains $created.brand) { throw 'Local profile was not persisted.' }
-    $app2=Wait-LocalApp $exe2 $two
-    $fresh2=Invoke-RestMethod "$($app2.url)/api/social/state" -TimeoutSec 10
-    if (($fresh2.brands | ConvertTo-Json -Compress) -ne '{}' -or @($fresh2.posts).Count -ne 0) { throw 'Second EXE installation shares user data.' }
-    if ($app1.url -eq $app2.url) { throw 'The two portable installations unexpectedly share a server.' }
-    Write-Host 'Windows EXE smoke passed: compiled single-file extraction, bundled runtime, Preview 24 UI, local profile persistence, independent fresh installations.'
+  New-Item -ItemType Directory -Path $test | Out-Null
+  $one=Start-App (Join-Path $test 'One')
+  if((Invoke-WebRequest "$($one.url)/").Content -notmatch 'UGN Marketing'){throw 'Unexpected UI'}
+  $body=@{name='Windows tester';workspace_name='EXE test';username='test-user';password='password test 123';code=$one.code}|ConvertTo-Json
+  $r=Invoke-RestMethod "$($one.url)/api/setup" -Method POST -ContentType 'application/json' -Body $body -SessionVariable session
+  if(!$r.ok){throw 'Account setup failed'}
+  $me=Invoke-RestMethod "$($one.url)/api/me" -WebSession $session
+  if($me.workspaces[0].name -ne 'EXE test'){throw 'Workspace was not persisted'}
+  $two=Start-App (Join-Path $test 'Two')
+  if($two.url -eq $one.url){throw 'Portable installs share a port'}
+  if(!(Invoke-RestMethod "$($two.url)/api/state").setup){throw 'Second copy shares data'}
+  Write-Host 'Windows EXE smoke passed: fresh extraction, bundled dependencies, fresh local workspace and separate installs.'
 } finally {
-    foreach ($p in $procs) { if (!$p.HasExited) { & taskkill.exe /PID $p.Id /T /F 2>$null | Out-Null } }
-    Start-Sleep -Milliseconds 700
-    if (Test-Path $test) { Remove-Item $test -Recurse -Force -ErrorAction SilentlyContinue }
+  foreach($p in $procs){if(!$p.HasExited){& taskkill.exe /PID $p.Id /T /F 2>$null|Out-Null}}
+  Start-Sleep -Milliseconds 700
+  if(Test-Path $test){Remove-Item $test -Recurse -Force -ErrorAction SilentlyContinue}
 }

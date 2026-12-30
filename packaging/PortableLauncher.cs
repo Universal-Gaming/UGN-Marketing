@@ -10,23 +10,23 @@ using System.Text;
 using System.Threading;
 
 [assembly: AssemblyTitle("UGN Marketing")]
-[assembly: AssemblyDescription("UGN Studios - Preview 24 portable local marketing workstation")]
+[assembly: AssemblyDescription("UGN Studios - Preview 25 portable local marketing workstation")]
 [assembly: AssemblyCompany("UGN Studios")]
 [assembly: AssemblyProduct("UGN Marketing")]
-[assembly: AssemblyVersion("23.0.0.0")]
-[assembly: AssemblyFileVersion("23.0.0.0")]
+[assembly: AssemblyVersion("25.0.0.0")]
+[assembly: AssemblyFileVersion("25.0.0.0")]
 namespace UGN.Marketing {
     static class Launcher {
-        const string Prefix = "UGN-Marketing-Preview-24/";
+        const string Prefix = "UGN-Marketing-Preview-25/";
         const string Marker = ".ugn-payload.sha256";
-        const long MaxUnpacked = 256L * 1024 * 1024;
+        const long MaxUnpacked = 1024L * 1024 * 1024;
         static readonly Assembly Assembly = typeof(Launcher).Assembly;
         static int Main(string[] args) {
             bool noBrowser = Array.IndexOf(args, "--no-browser") >= 0;
             try {
                 foreach (string a in args)
-                    if (a != "--no-browser" && a != "--extract-only" && a != "--video")
-                        throw new ArgumentException("Supported options: --no-browser, --extract-only, --video.");
+                    if (a != "--no-browser" && a != "--extract-only" && a != "--lan")
+                        throw new ArgumentException("Supported options: --no-browser, --extract-only, --lan.");
                 string exe = Assembly.Location;
                 string home = Path.GetDirectoryName(exe);
                 // Each named executable in its own folder is independent. Never silently overwrite earlier data.
@@ -35,8 +35,8 @@ namespace UGN.Marketing {
                 using (var stream = Assembly.GetManifestResourceStream("UGN.Hash"))
                 using (var reader = new StreamReader(stream, Encoding.ASCII)) hash = reader.ReadToEnd().Trim().ToLowerInvariant();
                 if (hash.Length != 64) throw new InvalidDataException("Embedded package checksum is missing.");
-                try { Console.Title = "UGN Marketing - Preview 24"; } catch (IOException) { }
-                Console.WriteLine("UGN STUDIOS | UGN Marketing Preview 24");
+                try { Console.Title = "UGN Marketing - Preview 25"; } catch (IOException) { }
+                Console.WriteLine("UGN STUDIOS | UGN Marketing Preview 25");
                 Console.WriteLine("Application files and local data: " + root);
                 // Exclusive first-run lock. An existing lock file is harmless; open handles determine ownership.
                 using (FileStream guard = new FileStream(root + ".extract.lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) {
@@ -47,11 +47,11 @@ namespace UGN.Marketing {
                     Console.WriteLine("Portable files verified and ready.");
                     return 0;
                 }
-                bool video = Array.IndexOf(args, "--video") >= 0;
-                string interpreter = Path.Combine(root, video ? @"engine\venv\Scripts\python.exe" : @"runtime\python.exe");
-                if (!File.Exists(interpreter))
-                    throw new FileNotFoundException(video ? "Video engine is not installed. Open the extracted folder and run Install Video Engine.cmd." : "Bundled Python is missing. Use a fresh copy of the executable.");
-                var start = new ProcessStartInfo(interpreter, "launch.py" + (video ? "" : " --ui-only") + (noBrowser ? " --no-browser" : ""));
+                bool lan = Array.IndexOf(args, "--lan") >= 0;
+                if (lan) Console.WriteLine("Trusted LAN access is enabled. Do not port-forward this unencrypted service.");
+                string interpreter = Path.Combine(root, @"runtime\python.exe");
+                if (!File.Exists(interpreter)) throw new FileNotFoundException("Bundled Python is missing. Use a fresh copy of the executable.");
+                var start = new ProcessStartInfo(interpreter, "launch.py" + (lan ? " --lan" : "") + (noBrowser ? " --no-browser" : ""));
                 start.WorkingDirectory = root;
                 start.UseShellExecute = false;
                 start.RedirectStandardOutput = true;
@@ -87,7 +87,7 @@ namespace UGN.Marketing {
             string marker = Path.Combine(root, Marker);
             if (!File.Exists(marker) || File.ReadAllText(marker).Trim() != hash)
                 throw new IOException("An existing folder does not match this executable. Move the new EXE into a separate folder; do not delete existing data.");
-            foreach (string file in new [] { @"runtime\python.exe", "launch.py", @"web\index.html", "studio.py" }) {
+            foreach (string file in new [] { @"runtime\python.exe", "launch.py", @"web\dist\index.html", @"studio\app.py" }) {
                 if (!File.Exists(Path.Combine(root, file)))
                     throw new FileNotFoundException("Extracted application file missing: " + file + ". Copy this EXE to a fresh folder.");
             }
