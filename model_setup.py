@@ -80,9 +80,9 @@ def install_image(root=ROOT):
     path=Path(root)/'engine'/'ComfyUI'/'models'/'checkpoints'/'v1-5-pruned-emaonly.safetensors'
     download(SD15_URL,SD15_SHA,path,4400*1024*1024)
 
-def install_wan(root=ROOT):
+def install_wan(root=ROOT,model="t2v"):
     # The engine itself remains a separate install with Python/Git and GPU driver prerequisites.
-    for key in ('encoder','vae','t2v'):
+    for key in ('encoder','vae',model):
         rel,digest=FILES[key]
         download(BASE+rel,digest,Path(root)/'engine'/'ComfyUI'/'models'/rel,12*1024*1024*1024)
 
@@ -98,11 +98,11 @@ def ollama_pull():
 
 def status(root=ROOT):
     root=Path(root)
-    return {**STATE,'whisper_ready':whisper_ready(root),'image_present':(root/'engine'/'ComfyUI'/'models'/'checkpoints'/'v1-5-pruned-emaonly.safetensors').is_file(),'wan_present':all((root/'engine'/'ComfyUI'/'models'/FILES[k][0]).is_file() for k in ('encoder','vae','t2v')),'engine_installed':(root/'engine'/'installed.ok').is_file(),'supported':os.name=='nt' and sys.maxsize>2**32}
+    return {**STATE,'whisper_ready':whisper_ready(root),'image_present':(root/'engine'/'ComfyUI'/'models'/'checkpoints'/'v1-5-pruned-emaonly.safetensors').is_file(),'wan_present':all((root/'engine'/'ComfyUI'/'models'/FILES[k][0]).is_file() for k in ('encoder','vae','t2v')),'vace_present':all((root/'engine'/'ComfyUI'/'models'/FILES[k][0]).is_file() for k in ('encoder','vae','vace')),'engine_installed':(root/'engine'/'installed.ok').is_file(),'supported':os.name=='nt' and sys.maxsize>2**32}
 
 def start(model,confirm,root=ROOT):
     if confirm is not True:raise ValueError('Approve the download and model license first.')
-    if model not in ('whisper','image','wan','ollama'):raise ValueError('Choose an available model.')
+    if model not in ('whisper','image','wan','vace','ollama'):raise ValueError('Choose an available model.')
     if os.name!='nt' or sys.maxsize<=2**32:raise ValueError('Model setup supports Windows x64.')
     if not LOCK.acquire(blocking=False):raise ValueError('Another model installation is running.')
     STATE.update(status='installing',message='Downloading '+model+' model. Large files may take time.',model=model)
@@ -111,6 +111,7 @@ def start(model,confirm,root=ROOT):
             if model=='whisper':install_whisper(root)
             elif model=='image':install_image(root)
             elif model=='wan':install_wan(root)
+            elif model=='vace':install_wan(root,'vace')
             else:ollama_pull()
             STATE.update(status='complete',message='Selected model installed. GPU weights require an existing compatible local engine; restart if needed.')
         except Exception:STATE.update(status='failed',message='Model setup failed. Check the connection, disk space, prerequisites and model integrity.')

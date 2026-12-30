@@ -80,7 +80,7 @@ class SocialManager:
         for p in (self.uploads,self.exports,self.private,self.narrations):p.mkdir(exist_ok=True)
         self.lock=threading.RLock();self.montage_lock=threading.Lock();self.review_key=secrets.token_bytes(32);self.ai_lock=threading.Lock();self.wake=threading.Event();self.stop=False
         saved=json.loads(self.db.read_text(encoding='utf-8')) if self.db.exists() else {'posts':[],'assets':[]}
-        self.posts=saved['posts'];self.assets=saved['assets'];self.production=saved.get('production',{'scripts':[],'timelines':[],'strategies':[]});self.brands=load_profiles(self.data);self.production.setdefault('voiceovers',[]);self.production.setdefault('auto_videos',[]);self.production.setdefault('transcripts',[])
+        self.posts=saved['posts'];self.assets=saved['assets'];self.production=saved.get('production',{'scripts':[],'timelines':[],'strategies':[]});self.brands=load_profiles(self.data);self.production.setdefault('voiceovers',[]);self.production.setdefault('auto_videos',[]);self.production.setdefault('transcripts',[]);self.production.setdefault('brand_voices',{})
         for p in self.posts:
             for t in p['targets']:
                 if t['status']=='sending':t.update(status='needs_review',detail='Interrupted during upload. Check the destination before retrying.')
@@ -213,6 +213,7 @@ class SocialManager:
             if not plan:raise ValueError('Choose a saved strategy.')
             if any(p.get('strategy_id')==plan['id'] for p in self.posts):raise ValueError('Drafts already exist for this strategy.')
             created=brief_drafts(dict(plan,start=time.time()+3600),self.brands,PLATFORMS,validate)
+            if len(self.posts)+len(created)>5000:raise ValueError('Draft history limit reached.')
             for p in created:p['strategy_id']=plan['id']
             self.posts.extend(created);self.save()
             return copy.deepcopy(created)
@@ -277,6 +278,79 @@ class SocialManager:
             self.save_production('voiceovers',result)
             return result
         except (OSError,subprocess.SubprocessError):raise ValueError('Local voiceover render failed. Check Windows speech and FFmpeg.') from None
+        finally:self.montage_lock.release()
+
+    def save_brand_voice(self,data):
+        from creative16 import voice_values
+        brand=data.get('brand');values=voice_values(data)
+        with self.lock:
+            if brand not in self.brands:raise ValueError('Choose a saved community.')
+            self.production['brand_voices'][brand]=values;self.save()
+        return values
+
+    def creative_brief(self,data,kit,action):
+        from creative16 import brand_copy,compose,voice_values
+        brand=data.get('brand')
+        with self.lock:
+            if brand not in self.brands:raise ValueError('Choose a saved community.')
+            profile=copy.deepcopy(self.brands[brand]);voice=copy.deepcopy(self.production['brand_voices'].get(brand,voice_values({})))
+        if not self.ai_lock.acquire(blocking=False):raise ValueError('Another local writing task is running.')
+        try:return (brand_copy if action=='brand-copy' else compose)(profile,kit,voice,data)
+        finally:self.ai_lock.release()
+
+    def highlights(self,data):
+        from clip_intelligence import render_highlights
+        if data.get('confirm') is not True:raise ValueError('Confirm local highlight extraction.')
+        asset=data.get('asset')
+        with self.lock:
+            src=self.asset_path(asset)
+            synthetic=bool(src and (asset.startswith('g:') or any(a.get('synthetic') for a in self.assets if 'u:'+a['id']==asset)))
+        if not src or src.stat().st_size>MAX_VIDEO:raise ValueError('Choose an available MP4 under 100 MiB.')
+        if not self.montage_lock.acquire(blocking=False):raise ValueError('Another media edit is running.')
+        bid=new_id();archive=self.exports/('creative-'+bid+'.zip');tmp=archive.with_suffix('.part');installed=[];entries=[]
+        try:
+            with tempfile.TemporaryDirectory(dir=self.uploads) as work:
+                result,paths=render_highlights(src,work,data.get('count'),data.get('length'))
+                with zipfile.ZipFile(tmp,'w',zipfile.ZIP_STORED) as z:
+                    for i,(clip,path) in enumerate(zip(result['highlights'],paths),1):
+                        nid=new_id();dest=self.uploads/(nid+'.mp4')
+                        z.write(path,f'highlight-{i}.mp4');path.replace(dest);installed.append(dest);clip['asset']='u:'+nid
+                        entries.append({'id':nid,'name':f'Highlight {i} · {clip["start"]:.1f}s','size':dest.stat().st_size,'created':time.time(),'synthetic':synthetic,'type':'Highlight MP4'})
+                    z.writestr('manifest.json',json.dumps(result,indent=2))
+                tmp.replace(archive)
+                with self.lock:
+                    self.assets.extend(entries)
+                    try:self.save()
+                    except Exception:self.assets=[a for a in self.assets if a not in entries];raise
+            return dict(result,url='/creative-batch/'+bid+'.zip')
+        except Exception:
+            for f in installed:f.unlink(missing_ok=True)
+            archive.unlink(missing_ok=True);raise
+        finally:tmp.unlink(missing_ok=True);self.montage_lock.release()
+
+    def animated_captions(self,data):
+        from clip_intelligence import parse_srt,animate_subtitles
+        if data.get('confirm') is not True:raise ValueError('Confirm local subtitle rendering.')
+        asset=data.get('asset')
+        with self.lock:
+            src=self.asset_path(asset)
+            synthetic=bool(src and (asset.startswith('g:') or any(a.get('synthetic') for a in self.assets if 'u:'+a['id']==asset)))
+        if not src or src.stat().st_size>MAX_VIDEO:raise ValueError('Choose an available MP4 under 100 MiB.')
+        cues=parse_srt(data.get('srt'))
+        if not self.montage_lock.acquire(blocking=False):raise ValueError('Another media edit is running.')
+        nid=new_id();dest=self.uploads/(nid+'.mp4')
+        try:
+            with tempfile.TemporaryDirectory(dir=self.uploads) as work:
+                out=Path(work)/'captioned.mp4';animate_subtitles(src,cues,data.get('style'),data.get('color'),work,out)
+                if not out.is_file() or not 0<out.stat().st_size<=MAX_VIDEO:raise ValueError('Captioned video exceeds 100 MiB or is empty.')
+                out.replace(dest)
+            entry={'id':nid,'name':'Animated subtitles','size':dest.stat().st_size,'created':time.time(),'synthetic':synthetic,'type':'Captioned MP4'}
+            with self.lock:
+                self.assets.append(entry)
+                try:self.save()
+                except Exception:self.assets.remove(entry);raise
+            return {'asset':'u:'+nid,'cues':len(cues),'style':data.get('style')}
+        except Exception:dest.unlink(missing_ok=True);raise
         finally:self.montage_lock.release()
 
     def auto_produce(self,data):

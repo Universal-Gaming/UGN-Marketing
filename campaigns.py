@@ -3,13 +3,17 @@ import math,time,uuid
 from collections import Counter
 
 ANGLES=('Announcement','Feature spotlight','Behind the scenes','Helpful tip','Community question','Invitation','Weekly recap','Creator spotlight','Getting started','What to explore','Community highlight','Next steps','Reminder','Final recap','Audience FAQ','Feature walkthrough','Community challenge','Creator tips','Member appreciation','Practical example','Progress update','Discussion starter','Resource spotlight','Newcomer welcome','Project discovery','Community values','Share your feedback','Next week preview','Action checklist','Monthly recap')
+# Three distinct phases; each day has a unique editorial angle.
+ANGLES=ANGLES+tuple('Engagement: '+x for x in (
+ 'Audience poll','Member story','Creator Q&A','Useful resource','Community discussion','Behind the project','Tutorial','Quick tip','Feature use case','How to join','Community challenge','Feedback request','Progress snapshot','Problem and solution','Frequently asked question','Community rules','Team introduction','Showcase','Development journal','Community goals','Member support','Helpful reminder','Original screenshot','Feature comparison','Newcomer guide','Creator collaboration','Audience suggestions','Action prompt','Engagement review','Second month recap'))+tuple('Retention: '+x for x in (
+ 'Welcome returning members','Community milestone','Learning recap','Next goal','Member appreciation','Tips roundup','Feature deep dive','Feedback follow-up','Community traditions','Project progress','Best practices','Knowledge sharing','Creator showcase','Community spotlight','Helpful checklist','Join invitation','Common questions','Community feedback','Participation prompt','Resource roundup','Development update','Values spotlight','What comes next','Community thank you','Month highlights','Long-term goals','Share your experience','Invitation reminder','Quarterly review','Next campaign invitation'))
 def brief_drafts(data,brands,platforms,validate):
     brand=data.get('brand');topic=data.get('topic','');goal=data.get('goal','');facts=data.get('facts','');cta=data.get('cta','')
     for value,limit,required in ((topic,80,True),(goal,120,True),(facts,600,True),(cta,100,False)):
         if not isinstance(value,str) or len(value)>limit or (required and not value.strip()):raise ValueError('Enter a topic, goal and verified facts within the field limits.')
     if brand not in brands:raise ValueError('Select a community.')
     b=brands[brand];days=data.get('days');start=data.get('start');targets=data.get('platforms')
-    if type(days)!=int or not 3<=days<=30:raise ValueError('Choose 3–30 campaign drafts.')
+    if type(days)!=int or not 3<=days<=90:raise ValueError('Choose 3–90 campaign drafts.')
     if type(start) not in (int,float) or not math.isfinite(start) or start<time.time()-60 or start+days*86400>=4102444800:raise ValueError('Choose a future campaign start.')
     if not isinstance(targets,list) or not targets or any(not isinstance(p,str) or p not in platforms for p in targets) or len(set(targets))!=len(targets):raise ValueError('Select distinct publishing destinations.')
     group=uuid.uuid4().hex

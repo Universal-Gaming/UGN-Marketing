@@ -44,7 +44,7 @@ def strategy(profile,brand,goal,facts,cta,topic,campaign,rows,platforms,model=''
     if not isinstance(campaign,str) or len(campaign)>100:raise ValueError('Choose a measured campaign.')
     advice=assistant(profile,goal,campaign,rows,model)
     from campaigns import ANGLES
-    if type(days)!=int or days not in (7,30):raise ValueError('Choose 7 or 30 days.')
+    if type(days)!=int or days not in (7,30,90):raise ValueError('Choose 7, 30 or 90 days.')
     steps=ANGLES[:days]
     return {'brand':brand,'topic':topic,'goal':goal,'facts':facts,'cta':cta,'platforms':platforms,'days':days,'advice':advice,'plan':[{'day':i+1,'focus':step,'platforms':platforms} for i,step in enumerate(steps)],'measurement':'Track recorded impressions, clicks and conversions with a consistent baseline. No numerical targets are inferred.'}
 

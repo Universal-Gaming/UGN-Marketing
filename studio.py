@@ -290,7 +290,7 @@ class Handler(BaseHTTPRequestHandler):
             snaps=marketing.snapshot()['public_stats'] if marketing else []
             return self.json(200,{'groups':campaign_reports(social.snapshot()['posts'],snaps)})
         boards=getattr(self.server,'storyboards',None)
-        if boards and path=='/api/storyboards':return self.json(200,{'projects':boards.snapshot(),'engine_available':s.enabled})
+        if boards and path=='/api/storyboards':return self.json(200,{'projects':boards.snapshot(),'engine_available':s.enabled,'vace_ready':model_ready(s.comfy,'vace')})
         if social and path=='/api/social/export':
             try:
                 params=parse_qs(urlsplit(self.path).query)
@@ -298,7 +298,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:return self.json(400,{'error':str(e)})
         if social and re.fullmatch(r'/social-media/[0-9a-f]{32}\.mp4',path):
             return self.file(social.uploads/path.rsplit('/',1)[1])
-        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js','/campaign-studio.js','/dependencies.js','/growth-lab.js','/production.js','/preview15.js'):
+        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js','/campaign-studio.js','/dependencies.js','/growth-lab.js','/production.js','/preview15.js','/preview16.js'):
             file=s.root/'web'/('index.html' if path=='/' else path[1:])
             return self.file(file)
         if re.fullmatch(r'/media/[0-9a-f]{32}\.(mp4|png)',path):
@@ -413,6 +413,13 @@ class Handler(BaseHTTPRequestHandler):
             if social and self.path.startswith('/api/social/'):
 
                 action=self.path.rsplit('/',1)[-1]
+                if action=='brand-voice':return self.json(200,social.save_brand_voice(data))
+                if action in ('brand-copy','compose-scenes'):
+                    marketing=getattr(self.server,'marketing',None)
+                    kit=marketing.snapshot().get('brand_kits',{}).get(data.get('brand'),{}) if marketing else {}
+                    return self.json(200,social.creative_brief(data,kit,action))
+                if action=='highlights':return self.json(201,social.highlights(data))
+                if action=='animated-captions':return self.json(201,social.animated_captions(data))
                 if action=='auto-produce':return self.json(201,social.auto_produce(data))
                 if action=='transcribe':return self.json(201,social.transcribe_video(data))
                 if action=='resize-all':return self.json(201,social.resize_all(data))
