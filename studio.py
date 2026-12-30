@@ -277,6 +277,9 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/images':
             with s.lock:return self.json(200,{'jobs':[j for j in reversed(s.jobs) if j.get('kind')=='image'],'checkpoints':checkpoints(s.comfy),'engine_enabled':s.enabled})
         social=getattr(self.server,'social',None)
+        strategy=getattr(self.server,'strategy',None)
+        if strategy and path=='/api/strategy/state':return self.json(200,strategy.snapshot())
+        if strategy and path=='/api/strategy/health':return self.json(200,strategy.health())
         controller=getattr(self.server,'controller',None)
         if controller and path=='/api/control/state':return self.json(200,controller.snapshot())
         automation=getattr(self.server,'automation',None)
@@ -310,7 +313,7 @@ class Handler(BaseHTTPRequestHandler):
         if social and re.fullmatch(r'/creative-thumb/[0-9a-f]{32}\.png',path):return self.file(social.exports/('thumbnail-'+path.rsplit('/',1)[1]))
         if social and re.fullmatch(r'/social-media/[0-9a-f]{32}\.mp4',path):
             return self.file(social.uploads/path.rsplit('/',1)[1])
-        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js','/campaign-studio.js','/dependencies.js','/growth-lab.js','/production.js','/preview15.js','/preview16.js','/preview17.js','/preview18.js','/preview19.js','/preview20.js'):
+        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js','/campaign-studio.js','/dependencies.js','/growth-lab.js','/production.js','/preview15.js','/preview16.js','/preview17.js','/preview18.js','/preview19.js','/preview20.js','/preview21.js'):
             file=s.root/'web'/('index.html' if path=='/' else path[1:])
             return self.file(file)
         if re.fullmatch(r'/media/[0-9a-f]{32}\.(mp4|png)',path):
@@ -361,6 +364,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/dependencies/install':
                 from dependencies import start
                 return self.json(202,start(data.get('confirm')))
+            strategy=getattr(self.server,'strategy',None)
+            if strategy and self.path.startswith('/api/strategy/'):
+                action=self.path.rsplit('/',1)[-1]
+                methods={'analytics':strategy.analytics,'import-preview':strategy.import_preview,'import-apply':strategy.import_apply,'score':strategy.score,'recommend':strategy.recommend,'strategy':strategy.strategy,'pipeline-save':strategy.save_pipeline,'pipeline-run':strategy.run_pipeline,'pipeline-remove':strategy.remove}
+                if action in methods:return self.json(200,methods[action](data))
+                return self.json(404,{'error':'Unknown strategy action.'})
             controller=getattr(self.server,'controller',None)
             if controller and self.path.startswith('/api/control/'):
                 action=self.path.rsplit('/',1)[-1]
@@ -555,6 +564,8 @@ def serve(root,comfy,engine_enabled=True,open_browser=True):
     server.automation=Automation(manager,server.marketing)
     from control20 import ControlCenter
     server.controller=ControlCenter(manager,server.marketing,server.automation)
+    from strategy21 import StrategyStudio
+    server.strategy=StrategyStudio(manager,server.marketing,server.command_center,server.automation,server.controller)
     threading.Thread(target=server.marketing.monitor_loop,daemon=True).start()
     url=f'http://{HOST}:{server.server_port}';print('UGN Marketing —',url,flush=True);print('Keep this window open. Ctrl+C stops the app.',flush=True)
     if open_browser: webbrowser.open(url)

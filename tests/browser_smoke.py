@@ -11,6 +11,7 @@ from storyboards import Storyboards
 from command18 import CommandCenter
 from automation19 import Automation
 from control20 import ControlCenter
+from strategy21 import StrategyStudio
 from test_marketing import HTML
 from test_preview3 import DID, URI, SESSION
 from test_preview7 import CFG,TOKEN
@@ -25,7 +26,7 @@ with tempfile.TemporaryDirectory() as d:
     root=Path(d);shutil.copytree(ROOT/'web',root/'web')
     s=Studio(root,root/'comfy',False)
     server=ThreadingHTTPServer(('127.0.0.1',0),Handler);server.studio=s
-    manager=SocialManager(s,False);server.social=manager;server.marketing=Marketing(s.data);server.storyboards=Storyboards(manager,False);server.command_center=CommandCenter(manager,server.marketing,False);server.automation=Automation(manager,server.marketing,False);server.controller=ControlCenter(manager,server.marketing,server.automation,False)
+    manager=SocialManager(s,False);server.social=manager;server.marketing=Marketing(s.data);server.storyboards=Storyboards(manager,False);server.command_center=CommandCenter(manager,server.marketing,False);server.automation=Automation(manager,server.marketing,False);server.controller=ControlCenter(manager,server.marketing,server.automation,False);server.strategy=StrategyStudio(manager,server.marketing,server.command_center,server.automation,server.controller)
     from narration import ffmpeg_path
     video=root/'fixture.mp4'
     subprocess.run([ffmpeg_path(),'-hide_banner','-loglevel','error','-y','-f','lavfi','-i','color=c=purple:s=160x120:r=24','-t','3','-c:v','libx264','-pix_fmt','yuv420p',str(video)],check=True)
@@ -588,10 +589,49 @@ with tempfile.TemporaryDirectory() as d:
             expect(page.locator('#ctlBrand option')).to_have_count(3)
             page.locator('#ctlBrand').select_option(brand)
             expect(page.locator('#ctlAgents')).to_contain_text('Local optimizer')
+            page.locator('[data-tab="strategyStudio"]').first.click()
+            expect(page.locator('#strBrand option')).to_have_count(3)
+            page.locator('#strBrand').select_option(brand)
+            page.locator('#strTopic').fill('Preview 21 creative launch')
+            page.locator('#strGoal').fill('Reach new community members')
+            page.locator('#strFacts').fill('A free community event')
+            page.locator('#strCTA').fill('Join the event')
+            page.locator('#strPlan').click()
+            expect(page.locator('#strPlanResult')).to_contain_text('Day 7')
+            page.locator('#strPipeName').fill('Strategy pipeline')
+            page.locator('#strPipeSave').click()
+            expect(page.locator('#strPipes')).to_contain_text('Strategy pipeline')
+            page.once('dialog',lambda dialog:dialog.accept())
+            page.locator('#strPipes').get_by_role('button',name='Run pipeline').click()
+            expect(page.locator('#strRuns')).to_contain_text('Strategy pipeline · complete')
+            page.locator('#strScore').click()
+            expect(page.locator('#strScores')).to_contain_text('Average checklist score')
+            from datetime import date,timedelta
+            day=(date.today()-timedelta(days=3)).isoformat()
+            raw=f'platform,reference,campaign,published,zone,impressions,clicks,engagements,conversions\ndiscord,p21-ref,Preview21,{day}T10:00,UTC,250,25,12,3\n'
+            page.locator('#strImport').set_input_files({'name':'observations.csv','mimeType':'text/csv','buffer':raw.encode()})
+            page.locator('#strPreviewImport').click()
+            expect(page.locator('#strImportPreview')).to_contain_text('1 valid rows')
+            page.locator('#strImportConfirm').check()
+            page.locator('#strApplyImport').click()
+            expect(page.locator('#strMessage')).to_contain_text('1 observations imported')
+            page.locator('#strFilterCampaign').fill('Preview21')
+            page.locator('#strAnalytics').click()
+            expect(page.locator('#strAnalyticsResult')).to_contain_text('250 impressions')
+            expect(page.locator('#strAnalyticsResult')).to_contain_text('engagements: 12 (1/1 posts)')
+            page.locator('#strRecommend').click()
+            expect(page.locator('#strScores')).to_contain_text('Controlled experiment')
+            page.locator('#strHealth').click()
+            expect(page.locator('#strHealthResult')).to_contain_text('Disk free')
+            page.reload()
+            page.locator('[data-tab="strategyStudio"]').first.click()
+            expect(page.locator('#strBrand option')).to_have_count(3)
+            page.locator('#strBrand').select_option(brand)
+            expect(page.locator('#strPipes')).to_contain_text('Strategy pipeline')
             page.set_viewport_size({'width':390,'height':844})
             assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 2'), 'mobile page overflow'
             assert not errors,errors
             browser.close()
     finally:
         s.stop=True;s.wake.set();manager.stop=True;manager.wake.set();server.shutdown();server.server_close();th.join()
-print('Browser smoke passed: conditional agents, optimization, audit, campaign clone, approval, publishing dashboard, backup/restore; workflows, reports, segments, recycling, brand checks, real ad PNGs, asset library, workflow persistence; command center, posting evidence, calendar review, A/B, competitor strategy, queue and dashboard; production script and saved edits, guarded scene images, timed SRT/WAV, real timeline render, strategy draft creation, calendar drag and persisted move, reusable campaign template, Growth Lab assistant and hashtags, public-page comparison, real bulk MP4/PNG archive, monthly report export, LinkedIn and Slack mock connections, branded thumbnail PNG and persisted kit/logo, video effects, content ideas, weekly report export, onboarding starter campaign, TikTok mock connection, branded video bookends, performance comparison report, Facebook and Instagram connections, real template campaign creation, Mastodon and Threads connection, dependency status, campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')
+print('Browser smoke passed: campaign strategy, saved pipeline, content scoring, validated analytics import, recommendations, health and persistence; conditional agents, optimization, audit, campaign clone, approval, publishing dashboard, backup/restore; workflows, reports, segments, recycling, brand checks, real ad PNGs, asset library, workflow persistence; command center, posting evidence, calendar review, A/B, competitor strategy, queue and dashboard; production script and saved edits, guarded scene images, timed SRT/WAV, real timeline render, strategy draft creation, calendar drag and persisted move, reusable campaign template, Growth Lab assistant and hashtags, public-page comparison, real bulk MP4/PNG archive, monthly report export, LinkedIn and Slack mock connections, branded thumbnail PNG and persisted kit/logo, video effects, content ideas, weekly report export, onboarding starter campaign, TikTok mock connection, branded video bookends, performance comparison report, Facebook and Instagram connections, real template campaign creation, Mastodon and Threads connection, dependency status, campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')
