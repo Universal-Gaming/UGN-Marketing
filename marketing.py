@@ -148,11 +148,13 @@ class Marketing:
     def __init__(self,data):
         self.path=Path(data)/'marketing.json';self.lock=threading.RLock();self.auditing=threading.Lock()
         self.state=json.loads(self.path.read_text(encoding='utf-8')) if self.path.exists() else {'audits':[],'metrics':[],'links':[]}
-        self.state.setdefault('design',{})
+        self.state.setdefault('design',{});self.state.setdefault('public_stats',[])
+        self.stats_key_path=Path(data)/'private'/'youtube-stats.json'
     def save(self):
         tmp=self.path.with_suffix('.tmp');tmp.write_text(json.dumps(self.state,ensure_ascii=False,indent=2),encoding='utf-8');tmp.replace(self.path)
     def snapshot(self):
-        with self.lock:return copy.deepcopy(self.state)
+        with self.lock:
+            state=copy.deepcopy(self.state);state['youtube_stats_key_saved']=self.stats_key_path.is_file();return state
     def run_audit(self,url):
         if not self.auditing.acquire(blocking=False):raise ValueError('Another page audit is running.')
         try:result=audit(url)
@@ -183,6 +185,25 @@ class Marketing:
             if data.get(key) not in choices:raise ValueError('Invalid artwork option.')
             values[key]=data[key]
         with self.lock:self.state['design']=values;self.save()
+    def public_stats(self,data):
+        from publishers import youtube_stats,bluesky_stats,private_write,PublishRejected,PublishUncertain
+        platform=data.get('platform');label=data.get('label','')
+        if not isinstance(label,str) or len(label)>100:raise ValueError('Campaign label must be at most 100 characters.')
+        try:
+            if platform=='youtube':
+                key=data.get('key','')
+                if not key and self.stats_key_path.is_file():key=json.loads(self.stats_key_path.read_text(encoding='utf-8')).get('key','')
+                result=youtube_stats(data.get('url'),key)
+                if data.get('remember') is True:private_write(self.stats_key_path,{'key':key})
+            elif platform=='bluesky':result=bluesky_stats(data.get('url'))
+            else:raise ValueError('Choose YouTube or Bluesky.')
+        except (PublishRejected,PublishUncertain) as e:raise ValueError(str(e)) from None
+        result['label']=label.strip();result['checked_at']=dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
+        with self.lock:
+            self.state['public_stats']=[result,*self.state['public_stats']][:500];self.save()
+        return result
+    def forget_stats_key(self):
+        with self.lock:self.stats_key_path.unlink(missing_ok=True)
     def link(self,data):
         url=tracking_url(data.get('url'),data.get('source'),data.get('medium'),data.get('campaign'),data.get('content',''))
         with self.lock:

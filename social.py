@@ -2,7 +2,7 @@
 from __future__ import annotations
 import copy, datetime as dt, hashlib, json, math, os, re, shutil, subprocess, threading, time, uuid, zipfile
 from pathlib import Path
-from publishers import check_webhook, discord_publish, youtube_publish, private_write, PublishRejected, PublishUncertain, MAX_VIDEO
+from publishers import check_webhook, discord_publish, youtube_publish, bluesky_publish, bluesky_session, bluesky_credentials, private_write, PublishRejected, PublishUncertain, MAX_VIDEO
 
 from profiles import load_profiles,save_profiles,profile_values,profile_id
 
@@ -14,7 +14,7 @@ PLATFORMS={
  'facebook':{'name':'Facebook','auto':False,'url':'https://www.facebook.com/','note':'Manual upload · Page API not connected'},
  'x':{'name':'X','auto':False,'url':'https://x.com/compose/post','note':'Manual composer · API not connected'},
  'reddit':{'name':'Reddit','auto':False,'url':'https://www.reddit.com/submit','note':'Manual composer · respect subreddit rules'},
- 'bluesky':{'name':'Bluesky','auto':False,'url':'https://bsky.app/','note':'Manual composer · API not connected'}
+ 'bluesky':{'name':'Bluesky','auto':True,'url':'https://bsky.app/','note':'Official API · text and links only; media manual'}
 }
 ID=re.compile(r'^[0-9a-f]{32}$')
 def new_id():return uuid.uuid4().hex
@@ -115,13 +115,22 @@ class SocialManager:
         c=self.config(brand,key)
         return hashlib.sha256(json.dumps(c,sort_keys=True).encode()).hexdigest() if c else None
     def connections(self):
-        return {b:{p:bool(self.config(b,p)) for p in ('discord','youtube')} for b in self.brands}
+        return {b:{p:bool(self.config(b,p)) for p in ('discord','youtube','bluesky')} for b in self.brands}
     def connect_discord(self,brand,webhook):
         if brand not in self.brands:raise ValueError('Unknown brand.')
         url=check_webhook(webhook)
         with self.lock:private_write(self.credential_path(brand,'discord'),{'webhook':url})
+    def connect_bluesky(self,brand,handle,password):
+        if brand not in self.brands:raise ValueError('Unknown brand.')
+        config=bluesky_credentials(handle,password)
+        try:session=bluesky_session(config)
+        except PublishRejected as e:raise ValueError(str(e)) from None
+        config['did']=session['did']
+        with self.lock:
+            if any(p['brand']==brand and any(t['platform']=='bluesky' and t['status']=='sending' for t in p['targets']) for p in self.posts):raise ValueError('Wait for active upload to finish.')
+            private_write(self.credential_path(brand,'bluesky'),config)
     def disconnect(self,brand,platform):
-        if brand not in self.brands or platform not in ('discord','youtube'):raise ValueError('Invalid connection.')
+        if brand not in self.brands or platform not in ('discord','youtube','bluesky'):raise ValueError('Invalid connection.')
         with self.lock:
             # Never change an account during a confirmed in-flight attempt.
             if any(account_brand(p['brand'])==account_brand(brand) and any(t['platform']==platform and t['status']=='sending' for t in p['targets']) for p in self.posts):raise ValueError('Wait for active upload to finish.')
@@ -223,6 +232,7 @@ class SocialManager:
                 if t['mode']=='auto':
                     key=t['platform'];fingerprint=self.fingerprint(p['brand'],key)
                     if not fingerprint:raise ValueError(f'Connect {PLATFORMS[key]["name"]} for this brand first.')
+                    if key=='bluesky' and (p['asset'] or p['render']):raise ValueError('Bluesky autopublishing supports text only. Choose manual for campaigns with media.')
                     if key=='youtube' and not (p['asset'] or p['render']):raise ValueError('YouTube requires a video asset or automatic generation.')
                     t['account']=fingerprint
             for t in p['targets']:t.update(status='scheduled',detail='Waiting for scheduled time')
@@ -328,7 +338,9 @@ class SocialManager:
         if chosen:
             p,t,cfg,media=chosen;key=t['platform'];caption=caption_for(p['brand'],p['caption'],key,self.brands)
             try:
-                receipt=discord_publish(cfg['webhook'],caption,media) if key=='discord' else youtube_publish(cfg,p,caption,media)
+                if key=='discord':receipt=discord_publish(cfg['webhook'],caption,media)
+                elif key=='bluesky':receipt=bluesky_publish(cfg,caption,media)
+                else:receipt=youtube_publish(cfg,p,caption,media)
                 update={'status':'published','receipt':receipt,'detail':receipt['detail'],'finished':time.time()}
             except PublishRejected as e:update={'status':'failed','detail':str(e),'finished':time.time()}
             except PublishUncertain as e:update={'status':'needs_review','detail':str(e),'finished':time.time()}

@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs, unquote
 from models import FPS, MODELS, PRESETS, graph, model_ready
+from images import checkpoints,validate_image,image_graph
 ENGINE='http://127.0.0.1:8189'
 HOST='127.0.0.1'; PORT=7861
 MAX_BODY=14*1024*1024
@@ -126,6 +127,14 @@ class Studio:
             self.jobs.append(j);self.save();self.wake.set()
         return dict(j)
 
+    def submit_image(self,payload):
+        if not self.enabled:raise ValueError('Start UGN Marketing with Video.cmd to use the local GPU engine.')
+        j=validate_image(payload,self.comfy)
+        try:req('/system_stats',timeout=3)
+        except Exception:raise ValueError('Local GPU engine unavailable. Restart the app and check data/engine.log.')
+        with self.lock:self.jobs.append(j);self.save();self.wake.set()
+        return dict(j)
+
     def cancel(self,id):
         with self.lock:
             j=next((x for x in self.jobs if x['id']==id),None)
@@ -162,7 +171,7 @@ class Studio:
                 ws=websocket.create_connection(f'ws://127.0.0.1:8189/ws?clientId={client}',timeout=1, suppress_origin=True)
             except Exception: ws=None
             if j.get('cancel_requested'): raise RuntimeError('Cancelled before submission.')
-            result=req('/prompt',{'prompt':graph(j),'client_id':client,'prompt_id':pid},timeout=30)
+            result=req('/prompt',{'prompt':image_graph(j) if j.get('kind')=='image' else graph(j),'client_id':client,'prompt_id':pid},timeout=30)
             pid=result['prompt_id']; self.update(j,engine_id=pid,stage='Loading models / sampling')
             started=time.monotonic(); last_history=0; offline=0
             while not self.stop:
@@ -178,7 +187,7 @@ class Studio:
                                     self.update(j,stage=f'Sampling step {d["value"]} / {d["max"]}',progress=min(87,round(10+77*d['value']/d['max'])))
                                 elif msg.get('type')=='executing':
                                     node=str(d.get('node'))
-                                    stage={'1':'Loading VAE','2':'Loading text encoder','5':'Encoding prompt','6':'Encoding exclusions','7':'Loading reference','8':'Preparing video latent','9':'Sampling video','11':'Decoding frames','12':'Saving frames'}.get(node)
+                                    stage={'1':'Loading VAE','2':'Loading text encoder','5':'Encoding prompt','6':'Encoding exclusions','7':'Loading reference','8':'Preparing video latent','9':'Sampling image' if j.get('kind')=='image' else 'Sampling video','11':'Decoding output','12':'Saving output'}.get(node)
                                     if stage: self.update(j,stage=stage,progress=max(j['progress'],90 if node in ('11','12') else 3))
                     except Exception as e:
                         if type(e).__name__ not in ('WebSocketTimeoutException','TimeoutError'): ws.close();ws=None
@@ -210,6 +219,13 @@ class Studio:
                 path=(self.comfy/'output'/i.get('subfolder','')/i['filename']).resolve()
                 if not path.is_relative_to(outroot) or path.suffix.lower()!='.png': raise RuntimeError('Unexpected engine output path.')
                 paths.append(path)
+            if j.get('kind')=='image':
+                target=self.output/(j['id']+'.png');tmp=target.with_suffix('.partial.png');shutil.copyfile(paths[0],tmp);tmp.replace(target)
+                for p in paths:p.unlink()
+                try:outroot.rmdir()
+                except OSError:pass
+                self.update(j,status='complete',stage='Ready',progress=100,finished=time.time(),image=f'/media/{j["id"]}.png')
+                return
             self.update(j,stage='Encoding MP4',progress=95)
             target=self.output/(j['id']+'.mp4');encode_frames(paths,target)
             # Keep a thumbnail, remove temporary frames only after successful export.
@@ -236,7 +252,9 @@ class Handler(BaseHTTPRequestHandler):
         marketing=getattr(self.server,'marketing',None)
         if marketing and path=='/api/marketing/state':return self.json(200,marketing.snapshot())
         if path=='/api/jobs':
-            with s.lock: return self.json(200,{'jobs':list(reversed(s.jobs))})
+            with s.lock: return self.json(200,{'jobs':[j for j in reversed(s.jobs) if j.get('kind')!='image']})
+        if path=='/api/images':
+            with s.lock:return self.json(200,{'jobs':[j for j in reversed(s.jobs) if j.get('kind')=='image'],'checkpoints':checkpoints(s.comfy),'engine_enabled':s.enabled})
         social=getattr(self.server,'social',None)
         if social and path=='/api/social/state':return self.json(200,social.snapshot())
         if social and path=='/api/social/export':
@@ -246,7 +264,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:return self.json(400,{'error':str(e)})
         if social and re.fullmatch(r'/social-media/[0-9a-f]{32}\.mp4',path):
             return self.file(social.uploads/path.rsplit('/',1)[1])
-        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css'):
+        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js'):
             file=s.root/'web'/('index.html' if path=='/' else path[1:])
             return self.file(file)
         if re.fullmatch(r'/media/[0-9a-f]{32}\.(mp4|png)',path):
@@ -295,6 +313,7 @@ class Handler(BaseHTTPRequestHandler):
             if marketing and self.path.startswith('/api/marketing/'):
                 action=self.path.rsplit('/',1)[-1]
                 if action=='audit':return self.json(200,marketing.run_audit(data.get('url')))
+                if action=='public-stats':return self.json(200,marketing.public_stats(data))
                 if action=='link':return self.json(200,{'url':marketing.link(data)})
                 if action=='metric':marketing.record([data])
                 elif action=='import':
@@ -302,6 +321,7 @@ class Handler(BaseHTTPRequestHandler):
                     marketing.record(csv_rows(data.get('csv')))
                 elif action=='remove-metric':marketing.remove(data)
                 elif action=='design':marketing.design(data)
+                elif action=='forget-stats-key':marketing.forget_stats_key()
                 elif action not in ('metric','import'):return self.json(404,{'error':'Unknown marketing action.'})
                 return self.json(200,marketing.snapshot())
             if social and self.path.startswith('/api/social/'):
@@ -321,10 +341,12 @@ class Handler(BaseHTTPRequestHandler):
                 elif action=='mark':social.mark_manual(data.get('id'),data.get('platform'))
                 elif action=='delete':social.delete_draft(data.get('id'))
                 elif action=='discord':social.connect_discord(data.get('brand'),data.get('webhook'))
+                elif action=='bluesky':social.connect_bluesky(data.get('brand'),data.get('handle'),data.get('password'))
                 elif action=='disconnect':social.disconnect(data.get('brand'),data.get('platform'))
                 else:return self.json(404,{'error':'Unknown social action.'})
                 return self.json(200,{'ok':True})
             if self.path=='/api/jobs': return self.json(201,{'job':s.submit(data)})
+            if self.path=='/api/images':return self.json(201,{'job':s.submit_image(data)})
             if self.path=='/api/cancel': s.cancel(data.get('id'));return self.json(200,{'ok':True})
             return self.json(404,{'error':'Not found.'})
         except (ValueError,TypeError,KeyError,AttributeError) as e: return self.json(400,{'error':str(e)})

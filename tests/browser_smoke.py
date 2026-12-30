@@ -8,6 +8,7 @@ from studio import Studio,Handler,ThreadingHTTPServer
 from social import SocialManager
 from marketing import Marketing
 from test_marketing import HTML
+from test_preview3 import DID, URI, SESSION
 
 ROOT=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as d:
@@ -17,7 +18,7 @@ with tempfile.TemporaryDirectory() as d:
     manager=SocialManager(s,False);server.social=manager;server.marketing=Marketing(s.data)
     th=threading.Thread(target=server.serve_forever,daemon=True);th.start()
     try:
-        with patch('marketing.fetch_page',return_value=('https://example.com/',HTML,len(HTML))), sync_playwright() as pw:
+        with patch('marketing.fetch_page',return_value=('https://example.com/',HTML,len(HTML))), patch('social.bluesky_session',return_value=SESSION), patch('publishers.bluesky_stats',return_value={'platform':'bluesky','id':URI,'url':'https://bsky.app/profile/'+DID+'/post/3abc123','counts':{'Likes':8,'Replies':None,'Reposts':2,'Quotes':0}}), sync_playwright() as pw:
             browser=pw.chromium.launch(headless=True)
             page=browser.new_page(viewport={'width':1440,'height':900},accept_downloads=True)
             errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
@@ -28,6 +29,11 @@ with tempfile.TemporaryDirectory() as d:
             page.locator('#profileSite').fill('https://example.com/')
             page.locator('#profileForm button[type=submit]').click()
             expect(page.locator('#profileList').get_by_text('Example Gaming',exact=True)).to_be_visible()
+            page.locator('[data-tab="connections"]').first.click()
+            page.locator('#blueskyHandle').fill('example.bsky.social')
+            page.locator('#blueskyPassword').fill('aaaa-bbbb-cccc-dddd')
+            page.locator('#saveBluesky').click()
+            expect(page.locator('#blueskyState')).to_have_text('Credentials saved')
             page.locator('[data-tab="seo"]').first.click()
             page.locator('#seoUrl').fill('https://example.com/')
             page.locator('#runSeo').click()
@@ -45,6 +51,13 @@ with tempfile.TemporaryDirectory() as d:
             expect(page.locator('#analyticsCards')).to_contain_text('7.00%')
             with page.expect_download() as result:page.locator('#exportMetrics').click()
             assert result.value.suggested_filename.endswith('.csv')
+            page.locator('#statsUrl').fill('https://bsky.app/profile/'+DID+'/post/3abc123')
+            page.locator('#fetchPublicStats').click()
+            expect(page.locator('#publicStatsList')).to_contain_text('Likes: 8')
+            expect(page.locator('#publicStatsList')).to_contain_text('Replies: Unavailable')
+            page.locator('[data-tab="imageLab"]').first.click()
+            expect(page.locator('#imageAvailability')).to_contain_text('GPU engine is off')
+            expect(page.locator('#generateImage')).to_be_disabled()
             page.locator('[data-tab="graphics"]').first.click()
             page.locator('#graphicFormat').select_option('square')
             page.locator('#graphicBrand').fill('Example Gaming')
@@ -64,4 +77,4 @@ with tempfile.TemporaryDirectory() as d:
             browser.close()
     finally:
         s.stop=True;s.wake.set();manager.stop=True;manager.wake.set();server.shutdown();server.server_close();th.join()
-print('Browser smoke passed: community setup, SEO, UTM, metrics, CSV/PNG export, persistence and mobile width.')
+print('Browser smoke passed: community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')

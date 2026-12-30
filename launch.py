@@ -2,6 +2,7 @@
 import argparse, os, subprocess, sys, time, urllib.request, webbrowser
 from pathlib import Path
 from models import model_ready
+from images import checkpoints
 from studio import serve
 from instance import instance_lock
 ROOT=Path(__file__).resolve().parent
@@ -12,7 +13,7 @@ def run():
     proc=None;log=None
     try:
         if not a.ui_only:
-            if not model_ready(COMFY,'t2v'): raise RuntimeError('Model files missing. Run Install Video Engine.cmd first.')
+            if not model_ready(COMFY,'t2v') and not checkpoints(COMFY): raise RuntimeError('Model files missing. Install the video engine or add a compatible image checkpoint.')
             # Never attach to an arbitrary existing service or expose the backend on the LAN.
             try:
                 urllib.request.urlopen('http://127.0.0.1:8189/system_stats',timeout=1).close()

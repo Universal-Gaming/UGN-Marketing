@@ -91,3 +91,96 @@ def youtube_publish(config,post,caption,media):
     vid=str(result.get('id',''))
     if not re.fullmatch(r'[A-Za-z0-9_-]{5,32}',vid):raise PublishUncertain('YouTube did not return a valid video ID. Check Studio before retrying.')
     return {'id':vid,'url':'https://www.youtube.com/watch?v='+vid,'detail':'YouTube upload confirmed; processing may still be pending'}
+
+# Bluesky-hosted accounts only. App passwords are revocable and never returned by UI.
+BSKY='https://bsky.social/xrpc/'
+BSKY_PUBLIC='https://public.api.bsky.app/xrpc/'
+DID=re.compile(r'did:(?:plc:[a-z2-7]{24}|web:[A-Za-z0-9._:%-]{1,200})\Z')
+RKEY=re.compile(r'[A-Za-z0-9._~:-]{1,128}\Z')
+HANDLE=re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?\Z')
+
+def bluesky_credentials(handle,password):
+    if not isinstance(handle,str) or not HANDLE.fullmatch(handle) or '.' not in handle:raise ValueError('Enter a Bluesky handle without @.')
+    if not isinstance(password,str) or not re.fullmatch(r'[a-zA-Z0-9]{4}(?:-[a-zA-Z0-9]{4}){3}',password):raise ValueError('Use a revocable Bluesky app password, not your account password.')
+    return {'handle':handle.lower(),'app_password':password}
+
+def bluesky_session(config):
+    data,_=request(BSKY+'com.atproto.server.createSession','POST',json.dumps({'identifier':config['handle'],'password':config['app_password']}).encode(),{'Content-Type':'application/json'})
+    if not isinstance(data.get('did'),str) or not DID.fullmatch(data['did']) or not isinstance(data.get('accessJwt'),str) or not data['accessJwt']:
+        raise PublishRejected('Bluesky did not return a valid session.')
+    return data
+
+def link_facets(text):
+    facets=[]
+    for m in re.finditer(r'https?://[^\s<>"]+',text):
+        uri=m.group().rstrip('.,!?;:)]}')
+        p=urllib.parse.urlsplit(uri)
+        if not p.hostname or p.username or p.password:continue
+        start=len(text[:m.start()].encode('utf-8'))
+        facets.append({'index':{'byteStart':start,'byteEnd':start+len(uri.encode('utf-8'))},'features':[{'$type':'app.bsky.richtext.facet#link','uri':uri}]})
+    return facets
+
+def bluesky_publish(config,caption,media):
+    import datetime as dt
+    if media:raise PublishRejected('Bluesky automatic publishing is text and links only in this preview. Export media for manual posting.')
+    if not caption or len(caption)>300 or len(caption.encode('utf-8'))>3000:raise PublishRejected('Bluesky text exceeds this preview’s 300-character safety limit.')
+    session=bluesky_session(config);did=session['did']
+    if did!=config.get('did'):raise PublishRejected('Bluesky account identity changed. Reconnect and review the schedule.')
+    record={'$type':'app.bsky.feed.post','text':caption,'createdAt':dt.datetime.now(dt.timezone.utc).isoformat(timespec='milliseconds').replace('+00:00','Z')}
+    facets=link_facets(caption)
+    if facets:record['facets']=facets
+    result,_=request(BSKY+'com.atproto.repo.createRecord','POST',json.dumps({'repo':did,'collection':'app.bsky.feed.post','record':record}).encode(),{'Content-Type':'application/json','Authorization':'Bearer '+session['accessJwt']},publish=True)
+    uri=result.get('uri','');prefix=f'at://{did}/app.bsky.feed.post/'
+    rkey=uri[len(prefix):] if isinstance(uri,str) and uri.startswith(prefix) else ''
+    if not RKEY.fullmatch(rkey):raise PublishUncertain('Bluesky did not return a valid post URI. Check your profile before retrying.')
+    return {'id':uri,'url':f'https://bsky.app/profile/{did}/post/{rkey}','detail':'Bluesky post confirmed'}
+
+def youtube_id(value):
+    if not isinstance(value,str) or len(value)>2048:raise ValueError('Enter a YouTube video URL or ID.')
+    if re.fullmatch(r'[A-Za-z0-9_-]{11}',value):return value
+    p=urllib.parse.urlsplit(value);video=''
+    if p.scheme=='https' and not p.username and not p.password and p.port in (None,443):
+        if p.hostname=='youtu.be':video=p.path.strip('/')
+        elif p.hostname in ('www.youtube.com','youtube.com','m.youtube.com'):
+            if p.path=='/watch':video=urllib.parse.parse_qs(p.query).get('v',[''])[0]
+            elif p.path.startswith(('/shorts/','/live/','/embed/')):video=p.path.split('/')[2]
+    if not re.fullmatch(r'[A-Za-z0-9_-]{11}',video):raise ValueError('Enter a valid public YouTube video URL or ID.')
+    return video
+
+def count(value):
+    if type(value)==int and value>=0:return value
+    if isinstance(value,str) and re.fullmatch(r'[0-9]{1,20}',value):return int(value)
+    return None
+
+def youtube_stats(value,key):
+    vid=youtube_id(value)
+    if not isinstance(key,str) or not re.fullmatch(r'[A-Za-z0-9_-]{20,100}',key):raise ValueError('Enter a YouTube Data API key from your Google Cloud project.')
+    data,_=request('https://www.googleapis.com/youtube/v3/videos?'+urllib.parse.urlencode({'part':'statistics','id':vid,'key':key}))
+    item=next((i for i in data.get('items',[]) if i.get('id')==vid),None)
+    if not item:raise ValueError('Video unavailable or not publicly accessible.')
+    stats=item.get('statistics',{})
+    return {'platform':'youtube','id':vid,'url':'https://www.youtube.com/watch?v='+vid,'counts':{'Views':count(stats.get('viewCount')),'Likes':count(stats.get('likeCount')),'Comments':count(stats.get('commentCount'))}}
+
+def bluesky_uri(value):
+    if not isinstance(value,str) or len(value)>2048:raise ValueError('Enter a Bluesky post URL or AT URI.')
+    p=urllib.parse.urlsplit(value);actor='';rkey=''
+    if p.scheme=='at' and not p.query and not p.fragment:
+        parts=p.path.split('/')
+        if len(parts)==3 and parts[1]=='app.bsky.feed.post':actor=p.netloc;rkey=parts[2]
+    elif p.scheme=='https' and p.netloc=='bsky.app':
+        parts=p.path.split('/')
+        if len(parts)==5 and parts[1]=='profile' and parts[3]=='post':actor=parts[2];rkey=parts[4]
+    if not RKEY.fullmatch(rkey) or not actor:raise ValueError('Enter a valid bsky.app post URL or AT URI.')
+    if not DID.fullmatch(actor):
+        if not HANDLE.fullmatch(actor) or '.' not in actor:raise ValueError('Invalid Bluesky handle.')
+        d,_=request(BSKY_PUBLIC+'app.bsky.actor.getProfile?'+urllib.parse.urlencode({'actor':actor}))
+        actor=d.get('did','')
+    if not DID.fullmatch(actor):raise ValueError('Could not resolve Bluesky post author.')
+    return f'at://{actor}/app.bsky.feed.post/{rkey}',f'https://bsky.app/profile/{actor}/post/{rkey}'
+
+def bluesky_stats(value):
+    uri,url=bluesky_uri(value)
+    data,_=request(BSKY_PUBLIC+'app.bsky.feed.getPosts?'+urllib.parse.urlencode({'uris':uri}))
+    p=next((i for i in data.get('posts',[]) if i.get('uri')==uri),None)
+    if not p:raise ValueError('Post unavailable or not publicly accessible.')
+    return {'platform':'bluesky','id':uri,'url':url,'counts':{'Likes':count(p.get('likeCount')),'Replies':count(p.get('replyCount')),'Reposts':count(p.get('repostCount')),'Quotes':count(p.get('quoteCount'))}}

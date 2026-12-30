@@ -157,7 +157,7 @@ function campaignCard(p){
   if(t.mode==='manual'){
    actions.append(link('Open ↗',meta.url));if(['manual_ready','scheduled'].includes(t.status))actions.append(button('Mark posted',()=>perform('mark',{id:p.id,platform:t.platform},'Confirm that you already published this post manually?')));
   }
-  if(t.receipt?.url)actions.append(link('View post ↗',t.receipt.url));
+  if(t.receipt?.url){actions.append(link('View post ↗',t.receipt.url));if(['youtube','bluesky'].includes(t.platform))actions.append(button('Post statistics',()=>{document.querySelector('[data-tab=analytics]').click();document.dispatchEvent(new CustomEvent('ugn:post-stats',{detail:{platform:t.platform,url:t.receipt.url,label:p.title}}));}));}
   row.append(info,actions);targets.append(row);
  }
  body.append(targets);
@@ -206,17 +206,18 @@ $('profileForm').addEventListener('submit',async e=>{
 });
 function renderConnections(){
  const b=$('connectionBrand').value,c=state.connections[b]||{};
- for(const [key,id] of [['discord','discordState'],['youtube','youtubeState']]){const n=$(id);n.className='chip'+(c[key]?' ok':'');n.textContent=c[key]?'Credentials saved':'Not connected';}
- $('disconnectDiscord').disabled=!c.discord;$('disconnectYoutube').disabled=!c.youtube;
+ for(const [key,id] of [['discord','discordState'],['youtube','youtubeState'],['bluesky','blueskyState']]){const n=$(id);n.className='chip'+(c[key]?' ok':'');n.textContent=c[key]?'Credentials saved':'Not connected';}
+ $('disconnectDiscord').disabled=!c.discord;$('disconnectYoutube').disabled=!c.youtube;$('disconnectBluesky').disabled=!c.bluesky;
  const box=$('manualPlatforms');box.replaceChildren();
  for(const [key,meta] of Object.entries(state.platforms)){if(meta.auto)continue;const n=E('div','manualitem');n.append(E('strong','',meta.name),E('p','',meta.note),link('Open ↗',meta.url));box.append(n);}
 }
-$('connectionBrand').addEventListener('change',()=>{showError('','connectionError');$('discordWebhook').value='';renderConnections();});
+$('connectionBrand').addEventListener('change',()=>{showError('','connectionError');$('discordWebhook').value='';$('blueskyHandle').value='';$('blueskyPassword').value='';renderConnections();});
 $('saveDiscord').addEventListener('click',async()=>{
  try{await action('discord',{brand:$('connectionBrand').value,webhook:$('discordWebhook').value.trim()});$('discordWebhook').value='';showError('','connectionError');await refresh(true);}
  catch(e){showError(e.message,'connectionError');}
 });
-for(const [key,id] of [['discord','disconnectDiscord'],['youtube','disconnectYoutube']])$(id).addEventListener('click',async()=>{
+$('saveBluesky').addEventListener('click',async()=>{const b=$('saveBluesky');b.disabled=true;try{await action('bluesky',{brand:$('connectionBrand').value,handle:$('blueskyHandle').value.trim(),password:$('blueskyPassword').value.trim()});$('blueskyPassword').value='';showError('','connectionError');await refresh(true);}catch(e){showError(e.message,'connectionError');}finally{b.disabled=false;}});
+for(const [key,id] of [['discord','disconnectDiscord'],['youtube','disconnectYoutube'],['bluesky','disconnectBluesky']])$(id).addEventListener('click',async()=>{
  if(!confirm('Remove the local '+key+' connection? Pending campaigns assigned to it will require review.'))return;
  try{await action('disconnect',{brand:$('connectionBrand').value,platform:key});await refresh(true);}
  catch(e){showError(e.message,'connectionError');}
