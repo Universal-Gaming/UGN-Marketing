@@ -8,7 +8,7 @@ from urllib.parse import urlsplit,urljoin,urlunsplit,parse_qsl,urlencode
 MAX_HTML=2*1024*1024
 METRICS=('impressions','clicks','engagements','conversions')
 COLUMNS=('date','platform','campaign',*METRICS)
-PLATFORMS=('discord','youtube','tiktok','instagram','facebook','x','reddit','bluesky','telegram','mastodon','threads','website','other')
+PLATFORMS=('discord','youtube','tiktok','instagram','facebook','x','reddit','bluesky','telegram','mastodon','threads','linkedin','slack','pinterest','website','other')
 
 def safe_url(value):
     if not isinstance(value,str) or len(value)>2048 or any(c.isspace() or ord(c)<32 for c in value):raise ValueError('Enter a valid public website URL.')
@@ -171,7 +171,7 @@ class Marketing:
     def __init__(self,data):
         self.path=Path(data)/'marketing.json';self.lock=threading.RLock();self.auditing=threading.Lock()
         self.state=json.loads(self.path.read_text(encoding='utf-8')) if self.path.exists() else {'audits':[],'metrics':[],'links':[]}
-        self.state.setdefault('design',{});self.state.setdefault('public_stats',[]);self.state.setdefault('watches',[])
+        self.state.setdefault('brand_kits',{});self.state.setdefault('weekly_reports',[]);self.state.setdefault('design',{});self.state.setdefault('public_stats',[]);self.state.setdefault('watches',[])
         self.watch_stop=threading.Event();self.watch_lock=threading.Lock()
         self.stats_key_path=Path(data)/'private'/'youtube-stats.json'
     def save(self):
@@ -205,10 +205,26 @@ class Marketing:
             v=data.get(key,'')
             if not isinstance(v,str) or len(v)>limit:raise ValueError('Invalid artwork text.')
             values[key]=v
-        for key,choices in (('graphicFormat',('wide','square','vertical')),('graphicTheme',('cosmic','emerald','ember','midnight'))):
+        for key,choices in (('graphicFormat',('wide','square','vertical','thumbnail')),('graphicTheme',('cosmic','emerald','ember','midnight'))):
             if data.get(key) not in choices:raise ValueError('Invalid artwork option.')
             values[key]=data[key]
         with self.lock:self.state['design']=values;self.save()
+    def save_kit(self,brand,data):
+        from growth import kit_values
+        values=kit_values(data)
+        with self.lock:self.state['brand_kits'][brand]=values;self.save()
+        return values
+    def weekly_report(self,today=None,refresh=False):
+        from growth import weekly_report,week_dates
+        today=today or dt.date.today()
+        start,end=week_dates(today)
+        with self.lock:
+            existing=next((r for r in self.state['weekly_reports'] if r['start']==start),None)
+            if existing and not refresh:return copy.deepcopy(existing)
+            if not refresh and not any(start<=r['date']<=end for r in self.state['metrics']):return None
+            report=weekly_report(self.state['metrics'],today)
+            self.state['weekly_reports']=[report,*[r for r in self.state['weekly_reports'] if r['start']!=start]][:26];self.save()
+            return copy.deepcopy(report)
     def public_stats(self,data):
         from publishers import youtube_stats,bluesky_stats,private_write,PublishRejected,PublishUncertain
         platform=data.get('platform');label=data.get('label','')
@@ -275,6 +291,8 @@ class Marketing:
         finally:self.watch_lock.release()
     def monitor_loop(self):
         while not self.watch_stop.is_set():
+            try:self.weekly_report()
+            except (ValueError,OSError):pass
             self.monitor_tick()
             self.watch_stop.wait(30)
     def forget_stats_key(self):

@@ -330,6 +330,20 @@ class Handler(BaseHTTPRequestHandler):
             marketing=getattr(self.server,'marketing',None)
             if marketing and self.path.startswith('/api/marketing/'):
                 action=self.path.rsplit('/',1)[-1]
+                if action=='brand-kit':
+                    brand=data.get('brand')
+                    if not social or brand not in social.brands:raise ValueError('Choose a saved community.')
+                    return self.json(200,marketing.save_kit(brand,data))
+                if action=='weekly-report':
+                    return self.json(200,marketing.weekly_report(refresh=True))
+                if action=='content-ideas':
+                    from growth import content_ideas
+                    if not social:raise ValueError('Community unavailable.')
+                    with social.lock:profile=dict(social.brands[data.get('brand')])
+                    model=data.get('model','')
+                    if model and data.get('local_only_confirm') is not True:raise ValueError('Confirm Ollama cloud features are disabled.')
+                    if not isinstance(model,str):raise ValueError('Invalid model.')
+                    return self.json(200,content_ideas(profile,marketing.snapshot()['metrics'],data.get('campaign',''),data.get('goal',''),model))
                 if action=='performance':
                     from marketing import campaign_performance
                     return self.json(200,campaign_performance(marketing.snapshot()['metrics'],data.get('campaign',''),data.get('start'),data.get('end')))
@@ -363,6 +377,7 @@ class Handler(BaseHTTPRequestHandler):
                 if action=='draft':return self.json(201,{'post':social.save_draft(data)})
                 if action=='starter-campaign':return self.json(201,{'posts':social.starter_campaign(data.get('brand'))})
                 if action=='tiktok-inbox':return self.json(200,{'receipt':social.send_tiktok(data)})
+                if action=='video-effect':return self.json(201,{'asset':social.effect_video(data)})
                 if action=='branded-video':return self.json(201,{'asset':social.branded_video(data)})
                 if action=='template-video':return self.json(201,{'asset':social.template_video(data)})
                 if action=='trim-video':return self.json(201,{'asset':social.trim_video(data)})
@@ -390,7 +405,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif action=='delete':social.delete_draft(data.get('id'))
                 elif action=='discord':social.connect_discord(data.get('brand'),data.get('webhook'))
                 elif action=='bluesky':social.connect_bluesky(data.get('brand'),data.get('handle'),data.get('password'))
-                elif action in ('mastodon','threads','facebook','instagram','tiktok'):social.connect_text_social(data.get('brand'),action,data)
+                elif action in ('mastodon','threads','facebook','instagram','tiktok','linkedin','slack'):social.connect_text_social(data.get('brand'),action,data)
                 elif action=='telegram':social.connect_telegram(data.get('brand'),data.get('token'),data.get('channel'))
                 elif action=='disconnect':social.disconnect(data.get('brand'),data.get('platform'))
                 else:return self.json(404,{'error':'Unknown social action.'})

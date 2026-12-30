@@ -14,6 +14,7 @@ from test_preview7 import CFG,TOKEN
 from test_preview9 import MAST,THREAD,TOKEN as TEXT_TOKEN
 from test_preview10 import FB,IG,TOKEN as META_TOKEN
 from test_preview11 import CFG as TIKTOK_CFG,TOKEN as TIKTOK_TOKEN
+from test_preview12 import LI,SLACK,TOKEN as LINKEDIN_TOKEN
 
 ROOT=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as d:
@@ -27,7 +28,7 @@ with tempfile.TemporaryDirectory() as d:
     raw=video.read_bytes();key=manager.import_video(video.name,io.BytesIO(raw),len(raw))
     th=threading.Thread(target=server.serve_forever,daemon=True);th.start()
     try:
-        with patch('marketing.fetch_page',return_value=('https://example.com/',HTML,len(HTML))), patch('social.bluesky_session',return_value=SESSION), patch('social.telegram_credentials',return_value=CFG), patch('social.mastodon_credentials',return_value=MAST), patch('social.threads_credentials',return_value=THREAD), patch('social.facebook_credentials',return_value=FB), patch('social.instagram_credentials',return_value=IG), patch('social.tiktok_credentials',return_value=TIKTOK_CFG), patch('narration.voices',return_value=['Example offline voice']), patch('publishers.bluesky_stats',return_value={'platform':'bluesky','id':URI,'url':'https://bsky.app/profile/'+DID+'/post/3abc123','counts':{'Likes':8,'Replies':None,'Reposts':2,'Quotes':0}}), sync_playwright() as pw:
+        with patch('marketing.fetch_page',return_value=('https://example.com/',HTML,len(HTML))), patch('social.bluesky_session',return_value=SESSION), patch('social.telegram_credentials',return_value=CFG), patch('social.mastodon_credentials',return_value=MAST), patch('social.threads_credentials',return_value=THREAD), patch('social.facebook_credentials',return_value=FB), patch('social.instagram_credentials',return_value=IG), patch('social.tiktok_credentials',return_value=TIKTOK_CFG), patch('social.linkedin_credentials',return_value=LI), patch('narration.voices',return_value=['Example offline voice']), patch('publishers.bluesky_stats',return_value={'platform':'bluesky','id':URI,'url':'https://bsky.app/profile/'+DID+'/post/3abc123','counts':{'Likes':8,'Replies':None,'Reposts':2,'Quotes':0}}), sync_playwright() as pw:
             browser=pw.chromium.launch(headless=True)
             page=browser.new_page(viewport={'width':1440,'height':900},accept_downloads=True)
             errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
@@ -110,6 +111,16 @@ with tempfile.TemporaryDirectory() as d:
             expect(page.locator('#tiktokState')).to_have_text('Credentials saved')
             expect(page.locator('#tiktokDestination')).to_contain_text('Example TikTok')
             expect(page.locator('#tiktokToken')).to_have_value('')
+            page.locator('#linkedinToken').fill(LINKEDIN_TOKEN)
+            page.locator('#saveLinkedin').click()
+            expect(page.locator('#linkedinState')).to_have_text('Credentials saved')
+            expect(page.locator('#linkedinDestination')).to_contain_text('Example Member')
+            page.locator('#slackToken').fill(SLACK)
+            page.locator('#slackLabel').fill('Example / announcements')
+            page.locator('#saveSlack').click()
+            expect(page.locator('#slackState')).to_have_text('Credentials saved')
+            expect(page.locator('#slackDestination')).to_contain_text('Example / announcements')
+            expect(page.locator('#slackToken')).to_have_value('')
             page.locator('[data-tab="campaignStudio"]').first.click()
             page.locator('#briefTopic').fill('Meta Promo Launch')
             page.locator('#briefCta').fill('Join today')
@@ -156,6 +167,13 @@ with tempfile.TemporaryDirectory() as d:
             expect(page.locator('#performanceResults')).to_contain_text('Unavailable')
             with page.expect_download() as result:page.locator('#exportPerformance').click()
             assert result.value.suggested_filename=='ugn-performance-report.json'
+            expect(page.locator('#ideasBrand')).to_have_value(next(iter(manager.brands)))
+            page.locator('#ideasCampaign').select_option('Launch')
+            expect(page.locator('#ideasResults')).to_contain_text('Community spotlight',timeout=15000)
+            page.locator('#weeklyRefresh').click()
+            expect(page.locator('#weeklyResults')).to_contain_text('Measured days:')
+            with page.expect_download() as result:page.locator('#weeklyExport').click()
+            assert result.value.suggested_filename.startswith('ugn-weekly-')
             page.locator('#recommendCampaign').select_option('Launch')
             page.locator('#recommendRun').click()
             expect(page.locator('#recommendResults')).to_contain_text('At least two platforms')
@@ -185,6 +203,10 @@ with tempfile.TemporaryDirectory() as d:
             page.locator('#brandVideoAspect').select_option('square')
             page.locator('#brandVideoRender').click()
             expect(page.locator('#brandVideoMessage')).to_contain_text('Original preserved',timeout=90000)
+            page.locator('#effectBox summary').click()
+            page.locator('#effectStyle').select_option('mono')
+            page.locator('#applyEffect').click()
+            expect(page.locator('#effectMessage')).to_contain_text('Original preserved',timeout=90000)
             page.locator('#campaignAsset').select_option('')
             page.locator('#narrationBox summary').click()
             page.locator('#refreshVoices').click()
@@ -206,6 +228,23 @@ with tempfile.TemporaryDirectory() as d:
             expect(page.locator('#imageAvailability')).to_contain_text('GPU engine is off')
             expect(page.locator('#generateImage')).to_be_disabled()
             page.locator('[data-tab="graphics"]').first.click()
+            expect(page.locator('#kitName')).to_have_value('Example Gaming')
+            page.locator('#kitTagline').fill('Our original community')
+            page.locator('#kitCTA').fill('Join today')
+            from PIL import Image
+            logo=root/'logo.png'
+            Image.new('RGBA',(32,32),(60,100,240,255)).save(logo)
+            page.locator('#kitLogo').set_input_files(str(logo))
+            expect(page.locator('#kitMessage')).to_contain_text('Logo ready')
+            page.locator('#kitSave').click()
+            expect(page.locator('#kitMessage')).to_contain_text('Brand kit saved')
+            page.locator('#kitApply').click()
+            expect(page.locator('#kitMessage')).to_contain_text('Brand kit applied')
+            page.locator('#graphicFormat').select_option('thumbnail')
+            expect(page.locator('#graphicSize')).to_have_text('1280 × 720')
+            with page.expect_download() as result:page.locator('#exportGraphic').click()
+            assert result.value.suggested_filename=='ugn-promo-thumbnail.png'
+            with Image.open(result.value.path()) as im:assert im.size==(1280,720)
             page.locator('#graphicFormat').select_option('square')
             page.locator('#graphicBrand').fill('Example Gaming')
             page.locator('#graphicTitle').fill('New season launch')
@@ -218,10 +257,11 @@ with tempfile.TemporaryDirectory() as d:
             page.reload()
             page.locator('[data-tab="graphics"]').first.click()
             expect(page.locator('#graphicTitle')).to_have_value('New season launch')
+            expect(page.locator('#kitTagline')).to_have_value('Our original community')
             page.set_viewport_size({'width':390,'height':844})
             assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 2'), 'mobile page overflow'
             assert not errors,errors
             browser.close()
     finally:
         s.stop=True;s.wake.set();manager.stop=True;manager.wake.set();server.shutdown();server.server_close();th.join()
-print('Browser smoke passed: onboarding starter campaign, TikTok mock connection, branded video bookends, performance comparison report, Facebook and Instagram connections, real template campaign creation, Mastodon and Threads connection, dependency status, campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')
+print('Browser smoke passed: LinkedIn and Slack mock connections, branded thumbnail PNG and persisted kit/logo, video effects, content ideas, weekly report export, onboarding starter campaign, TikTok mock connection, branded video bookends, performance comparison report, Facebook and Instagram connections, real template campaign creation, Mastodon and Threads connection, dependency status, campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')
