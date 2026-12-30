@@ -284,3 +284,33 @@ class Marketing:
         with self.lock:
             self.state['links']=[url,*[x for x in self.state['links'] if x!=url]][:100];self.save()
         return url
+
+def campaign_performance(rows,campaign,start,end):
+    """Compare equal calendar windows using recorded daily metrics only."""
+    if not isinstance(campaign,str) or len(campaign)>100:raise ValueError('Choose a campaign or all campaigns.')
+    try:
+        first,last=dt.date.fromisoformat(start),dt.date.fromisoformat(end)
+    except (ValueError,TypeError):raise ValueError('Choose valid reporting dates.') from None
+    days=(last-first).days+1
+    if not 1<=days<=366:raise ValueError('Choose a reporting period of 1–366 days.')
+    try:previous_last=first-dt.timedelta(days=1);previous_first=first-dt.timedelta(days=days)
+    except OverflowError:raise ValueError('Date is outside the supported range.') from None
+    selected=[r for r in rows if not campaign or r['campaign']==campaign]
+    def window(a,b):
+        ar,br=a.isoformat(),b.isoformat()
+        return [r for r in selected if ar<=r['date']<=br]
+    def measure(rr):
+        if not rr:return {'rows':0,'days':0,'totals':None}
+        t=summary(rr)
+        if t['clicks']>t['impressions']:t['ctr']=None
+        t['conversion_per_click']=round(100*t['conversions']/t['clicks'],2) if t['clicks'] and t['conversions']<=t['clicks'] else None
+        return {'rows':len(rr),'days':len({r['date'] for r in rr}),'totals':t}
+    current=window(first,last);previous=window(previous_first,previous_last)
+    def row(key,rr,pr):
+        a,b=measure(rr),measure(pr)
+        # Differences compare recorded totals, not estimates of unmeasured days.
+        change={k:a['totals'][k]-b['totals'][k] for k in METRICS} if a['totals'] and b['totals'] else None
+        return {'platform':key,'current':a,'previous':b,'change':change}
+    platforms=[row(k,[r for r in current if r['platform']==k],[r for r in previous if r['platform']==k]) for k in sorted({r['platform'] for r in current+previous})]
+    daily=[{'date':(first+dt.timedelta(days=i)).isoformat(),'measurement':measure([r for r in current if r['date']==(first+dt.timedelta(days=i)).isoformat()])} for i in range(days)]
+    return {'campaign':campaign,'start':first.isoformat(),'end':last.isoformat(),'previous_start':previous_first.isoformat(),'previous_end':previous_last.isoformat(),'period_days':days,'overall':row('all',current,previous),'platforms':platforms,'daily':daily}

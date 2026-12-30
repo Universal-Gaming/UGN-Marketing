@@ -13,6 +13,7 @@ from test_preview3 import DID, URI, SESSION
 from test_preview7 import CFG,TOKEN
 from test_preview9 import MAST,THREAD,TOKEN as TEXT_TOKEN
 from test_preview10 import FB,IG,TOKEN as META_TOKEN
+from test_preview11 import CFG as TIKTOK_CFG,TOKEN as TIKTOK_TOKEN
 
 ROOT=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as d:
@@ -26,7 +27,7 @@ with tempfile.TemporaryDirectory() as d:
     raw=video.read_bytes();key=manager.import_video(video.name,io.BytesIO(raw),len(raw))
     th=threading.Thread(target=server.serve_forever,daemon=True);th.start()
     try:
-        with patch('marketing.fetch_page',return_value=('https://example.com/',HTML,len(HTML))), patch('social.bluesky_session',return_value=SESSION), patch('social.telegram_credentials',return_value=CFG), patch('social.mastodon_credentials',return_value=MAST), patch('social.threads_credentials',return_value=THREAD), patch('social.facebook_credentials',return_value=FB), patch('social.instagram_credentials',return_value=IG), patch('narration.voices',return_value=['Example offline voice']), patch('publishers.bluesky_stats',return_value={'platform':'bluesky','id':URI,'url':'https://bsky.app/profile/'+DID+'/post/3abc123','counts':{'Likes':8,'Replies':None,'Reposts':2,'Quotes':0}}), sync_playwright() as pw:
+        with patch('marketing.fetch_page',return_value=('https://example.com/',HTML,len(HTML))), patch('social.bluesky_session',return_value=SESSION), patch('social.telegram_credentials',return_value=CFG), patch('social.mastodon_credentials',return_value=MAST), patch('social.threads_credentials',return_value=THREAD), patch('social.facebook_credentials',return_value=FB), patch('social.instagram_credentials',return_value=IG), patch('social.tiktok_credentials',return_value=TIKTOK_CFG), patch('narration.voices',return_value=['Example offline voice']), patch('publishers.bluesky_stats',return_value={'platform':'bluesky','id':URI,'url':'https://bsky.app/profile/'+DID+'/post/3abc123','counts':{'Likes':8,'Replies':None,'Reposts':2,'Quotes':0}}), sync_playwright() as pw:
             browser=pw.chromium.launch(headless=True)
             page=browser.new_page(viewport={'width':1440,'height':900},accept_downloads=True)
             errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
@@ -104,6 +105,11 @@ with tempfile.TemporaryDirectory() as d:
             page.locator('#saveInstagram').click()
             expect(page.locator('#instagramState')).to_have_text('Credentials saved')
             expect(page.locator('#instagramDestination')).to_contain_text('@example')
+            page.locator('#tiktokToken').fill(TIKTOK_TOKEN)
+            page.locator('#saveTiktok').click()
+            expect(page.locator('#tiktokState')).to_have_text('Credentials saved')
+            expect(page.locator('#tiktokDestination')).to_contain_text('Example TikTok')
+            expect(page.locator('#tiktokToken')).to_have_value('')
             page.locator('[data-tab="campaignStudio"]').first.click()
             page.locator('#briefTopic').fill('Meta Promo Launch')
             page.locator('#briefCta').fill('Join today')
@@ -122,6 +128,11 @@ with tempfile.TemporaryDirectory() as d:
             new_posts=[p for p in manager.posts if p.get('group_name')=='Meta Promo Launch']
             assert len(new_posts)==3 and len({p['asset'] for p in new_posts})==1
             assert all(t['status']=='draft' and t['mode']=='auto' for p in new_posts for t in p['targets'])
+            page.locator('[data-tab="profiles"]').first.click()
+            page.once('dialog',lambda d:d.accept())
+            page.locator('#setupStarter').click()
+            expect(page.locator('#setupMessage')).to_contain_text('3 starter drafts created')
+            expect(page.locator('#setupStarter')).to_be_disabled()
             page.locator('[data-tab="system"]').first.click()
             expect(page.locator('#dependencyStatus')).to_contain_text('FFmpeg')
             page.locator('[data-tab="seo"]').first.click()
@@ -139,6 +150,12 @@ with tempfile.TemporaryDirectory() as d:
             page.locator('#metric-clicks').fill('7')
             page.locator('#metricForm button[type=submit]').click()
             expect(page.locator('#analyticsCards')).to_contain_text('7.00%')
+            page.locator('#performanceCampaign').select_option('Launch')
+            page.locator('#performanceRun').click()
+            expect(page.locator('#performanceResults')).to_contain_text('100')
+            expect(page.locator('#performanceResults')).to_contain_text('Unavailable')
+            with page.expect_download() as result:page.locator('#exportPerformance').click()
+            assert result.value.suggested_filename=='ugn-performance-report.json'
             page.locator('#recommendCampaign').select_option('Launch')
             page.locator('#recommendRun').click()
             expect(page.locator('#recommendResults')).to_contain_text('At least two platforms')
@@ -163,6 +180,11 @@ with tempfile.TemporaryDirectory() as d:
             page.locator('#trimFade').select_option('0.25')
             page.locator('#trimVideo').click()
             expect(page.locator('#trimMessage')).to_contain_text('Original preserved',timeout=60000)
+            page.locator('#brandVideoBox summary').click()
+            page.locator('#brandVideoUseProfile').click()
+            page.locator('#brandVideoAspect').select_option('square')
+            page.locator('#brandVideoRender').click()
+            expect(page.locator('#brandVideoMessage')).to_contain_text('Original preserved',timeout=90000)
             page.locator('#campaignAsset').select_option('')
             page.locator('#narrationBox summary').click()
             page.locator('#refreshVoices').click()
@@ -202,4 +224,4 @@ with tempfile.TemporaryDirectory() as d:
             browser.close()
     finally:
         s.stop=True;s.wake.set();manager.stop=True;manager.wake.set();server.shutdown();server.server_close();th.join()
-print('Browser smoke passed: Facebook and Instagram connections, real template campaign creation, Mastodon and Threads connection, dependency status, campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')
+print('Browser smoke passed: onboarding starter campaign, TikTok mock connection, branded video bookends, performance comparison report, Facebook and Instagram connections, real template campaign creation, Mastodon and Threads connection, dependency status, campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')

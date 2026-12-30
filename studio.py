@@ -330,6 +330,9 @@ class Handler(BaseHTTPRequestHandler):
             marketing=getattr(self.server,'marketing',None)
             if marketing and self.path.startswith('/api/marketing/'):
                 action=self.path.rsplit('/',1)[-1]
+                if action=='performance':
+                    from marketing import campaign_performance
+                    return self.json(200,campaign_performance(marketing.snapshot()['metrics'],data.get('campaign',''),data.get('start'),data.get('end')))
                 if action=='audit':return self.json(200,marketing.run_audit(data.get('url')))
                 if action=='public-stats':return self.json(200,marketing.public_stats(data))
                 if action=='link':return self.json(200,{'url':marketing.link(data)})
@@ -358,6 +361,9 @@ class Handler(BaseHTTPRequestHandler):
                 if action=='profile':return self.json(201,{'brand':social.add_profile(data)})
                 if action=='profile-update':social.update_profile(data.get('id'),data);return self.json(200,{'ok':True})
                 if action=='draft':return self.json(201,{'post':social.save_draft(data)})
+                if action=='starter-campaign':return self.json(201,{'posts':social.starter_campaign(data.get('brand'))})
+                if action=='tiktok-inbox':return self.json(200,{'receipt':social.send_tiktok(data)})
+                if action=='branded-video':return self.json(201,{'asset':social.branded_video(data)})
                 if action=='template-video':return self.json(201,{'asset':social.template_video(data)})
                 if action=='trim-video':return self.json(201,{'asset':social.trim_video(data)})
                 if action=='media-review':
@@ -384,7 +390,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif action=='delete':social.delete_draft(data.get('id'))
                 elif action=='discord':social.connect_discord(data.get('brand'),data.get('webhook'))
                 elif action=='bluesky':social.connect_bluesky(data.get('brand'),data.get('handle'),data.get('password'))
-                elif action in ('mastodon','threads','facebook','instagram'):social.connect_text_social(data.get('brand'),action,data)
+                elif action in ('mastodon','threads','facebook','instagram','tiktok'):social.connect_text_social(data.get('brand'),action,data)
                 elif action=='telegram':social.connect_telegram(data.get('brand'),data.get('token'),data.get('channel'))
                 elif action=='disconnect':social.disconnect(data.get('brand'),data.get('platform'))
                 else:return self.json(404,{'error':'Unknown social action.'})
