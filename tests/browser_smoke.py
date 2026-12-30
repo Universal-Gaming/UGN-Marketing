@@ -10,6 +10,7 @@ from marketing import Marketing
 from storyboards import Storyboards
 from command18 import CommandCenter
 from automation19 import Automation
+from control20 import ControlCenter
 from test_marketing import HTML
 from test_preview3 import DID, URI, SESSION
 from test_preview7 import CFG,TOKEN
@@ -24,7 +25,7 @@ with tempfile.TemporaryDirectory() as d:
     root=Path(d);shutil.copytree(ROOT/'web',root/'web')
     s=Studio(root,root/'comfy',False)
     server=ThreadingHTTPServer(('127.0.0.1',0),Handler);server.studio=s
-    manager=SocialManager(s,False);server.social=manager;server.marketing=Marketing(s.data);server.storyboards=Storyboards(manager,False);server.command_center=CommandCenter(manager,server.marketing,False);server.automation=Automation(manager,server.marketing,False)
+    manager=SocialManager(s,False);server.social=manager;server.marketing=Marketing(s.data);server.storyboards=Storyboards(manager,False);server.command_center=CommandCenter(manager,server.marketing,False);server.automation=Automation(manager,server.marketing,False);server.controller=ControlCenter(manager,server.marketing,server.automation,False)
     from narration import ffmpeg_path
     video=root/'fixture.mp4'
     subprocess.run([ffmpeg_path(),'-hide_banner','-loglevel','error','-y','-f','lavfi','-i','color=c=purple:s=160x120:r=24','-t','3','-c:v','libx264','-pix_fmt','yuv420p',str(video)],check=True)
@@ -531,10 +532,66 @@ with tempfile.TemporaryDirectory() as d:
             page.locator('[data-tab="automationStudio"]').first.click()
             expect(page.locator('#wfSaved')).to_contain_text('Weekly review')
             expect(page.locator('#wfAssets')).to_contain_text('Background asset')
+            page.locator('[data-tab="controlStudio"]').first.click()
+            expect(page.locator('#ctlBrand')).to_have_value(brand)
+            page.locator('#ctlAgentName').fill('Local optimizer')
+            page.locator('#ctlRule').select_option('low-ctr')
+            page.locator('#ctlThreshold').fill('25')
+            page.locator('#ctlFrequency').select_option('daily')
+            page.locator('#ctlRecurring').check()
+            page.locator('#ctlSaveAgent').click()
+            expect(page.locator('#ctlAgents')).to_contain_text('Local optimizer')
+            page.once('dialog',lambda dialog:dialog.accept())
+            page.locator('#ctlAgents').get_by_role('button',name='Run agent').click()
+            expect(page.locator('#ctlRuns')).to_contain_text('Local optimizer · complete')
+            page.locator('#ctlOptimize').click()
+            expect(page.locator('#ctlAnalysis')).to_contain_text('500 impressions')
+            page.locator('#ctlAudit').click()
+            expect(page.locator('#ctlMessage')).to_contain_text('Brand audit complete')
+            group=next(p['group_id'] for p in manager.posts if p.get('group_name')=='New creator event')
+            page.locator('#ctlGroup').select_option(group)
+            page.locator('#ctlCloneName').fill('Cloned creator event')
+            page.locator('#ctlStart').fill((dt.datetime.now()+dt.timedelta(days=2)).strftime('%Y-%m-%dT%H:%M'))
+            page.locator('#ctlClonePreview').click()
+            expect(page.locator('#ctlCloneItems')).to_contain_text('7 manual draft copies')
+            page.locator('#ctlCloneConfirm').check()
+            page.locator('#ctlClone').click()
+            expect(page.locator('#ctlMessage')).to_contain_text('7 manual draft copies created')
+            draft=next(p for p in manager.posts if p.get('group_name')=='Cloned creator event')
+            page.locator('#ctlDraft').select_option(draft['id'])
+            page.once('dialog',lambda dialog:dialog.accept())
+            page.locator('#ctlSubmit').click()
+            expect(page.locator('#ctlReviews')).to_contain_text('pending')
+            page.locator('#ctlReviewer').fill('Community owner')
+            page.once('dialog',lambda dialog:dialog.accept())
+            page.locator('#ctlReviews').get_by_role('button',name='Approve content').click()
+            expect(page.locator('#ctlReviews')).to_contain_text('approved')
+            page.locator('#ctlPlatform').select_option('discord')
+            page.locator('#ctlStatus').select_option('draft')
+            page.locator('#ctlFilter').click()
+            expect(page.locator('#ctlDashboard')).to_contain_text('review: approved')
+            with page.expect_download() as result:page.locator('#ctlBackup').click()
+            backup=Path(result.value.path())
+            import json
+            archive=json.loads(backup.read_text(encoding='utf-8'))
+            assert archive['format']=='ugn-community-backup' and archive['profile']['name']=='Example Gaming'
+            assert all(t['mode']=='manual' for p in archive['drafts'] for t in p['targets'])
+            page.locator('#ctlRestoreFile').set_input_files(str(backup))
+            page.locator('#ctlRestoreConfirm').check()
+            page.locator('#ctlRestore').click()
+            expect(page.locator('#ctlMessage')).to_contain_text('Restored Example Gaming as a new community')
+            assert len(manager.brands)==2
+            new_brand=next(k for k in manager.brands if k!=brand)
+            expect(page.locator('#ctlBrand')).to_have_value(new_brand)
+            page.reload()
+            page.locator('[data-tab="controlStudio"]').first.click()
+            expect(page.locator('#ctlBrand option')).to_have_count(3)
+            page.locator('#ctlBrand').select_option(brand)
+            expect(page.locator('#ctlAgents')).to_contain_text('Local optimizer')
             page.set_viewport_size({'width':390,'height':844})
             assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 2'), 'mobile page overflow'
             assert not errors,errors
             browser.close()
     finally:
         s.stop=True;s.wake.set();manager.stop=True;manager.wake.set();server.shutdown();server.server_close();th.join()
-print('Browser smoke passed: workflows, reports, segments, recycling, brand checks, real ad PNGs, asset library, workflow persistence; command center, posting evidence, calendar review, A/B, competitor strategy, queue and dashboard; production script and saved edits, guarded scene images, timed SRT/WAV, real timeline render, strategy draft creation, calendar drag and persisted move, reusable campaign template, Growth Lab assistant and hashtags, public-page comparison, real bulk MP4/PNG archive, monthly report export, LinkedIn and Slack mock connections, branded thumbnail PNG and persisted kit/logo, video effects, content ideas, weekly report export, onboarding starter campaign, TikTok mock connection, branded video bookends, performance comparison report, Facebook and Instagram connections, real template campaign creation, Mastodon and Threads connection, dependency status, campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')
+print('Browser smoke passed: conditional agents, optimization, audit, campaign clone, approval, publishing dashboard, backup/restore; workflows, reports, segments, recycling, brand checks, real ad PNGs, asset library, workflow persistence; command center, posting evidence, calendar review, A/B, competitor strategy, queue and dashboard; production script and saved edits, guarded scene images, timed SRT/WAV, real timeline render, strategy draft creation, calendar drag and persisted move, reusable campaign template, Growth Lab assistant and hashtags, public-page comparison, real bulk MP4/PNG archive, monthly report export, LinkedIn and Slack mock connections, branded thumbnail PNG and persisted kit/logo, video effects, content ideas, weekly report export, onboarding starter campaign, TikTok mock connection, branded video bookends, performance comparison report, Facebook and Instagram connections, real template campaign creation, Mastodon and Threads connection, dependency status, campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')
