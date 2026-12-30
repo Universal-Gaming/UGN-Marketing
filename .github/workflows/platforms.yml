@@ -44,7 +44,7 @@ jobs:
       - run: python mobile/test_mobile.py
   android:
     needs: mobile-web
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -55,6 +55,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
       - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - run: gradle :app:assembleDebug --no-daemon
         working-directory: mobile/android
@@ -142,4 +143,4 @@ jobs:
         run: |
           cd release
           sha256sum *.zip > SHA256SUMS-iOS-Simulator.txt
-          gh release upload preview-26 *.zip SHA256SUMS-iOS-Simulator.txt
+          if gh release view preview-26 --json assets --jq '[.assets[].name] | index("UGN-Marketing-Mobile-Preview-1-iOS-Simulator.zip") != null' | grep -qx true; then echo "iOS simulator already published"; else gh release upload preview-26 *.zip SHA256SUMS-iOS-Simulator.txt; fi
