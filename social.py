@@ -80,7 +80,7 @@ class SocialManager:
         for p in (self.uploads,self.exports,self.private,self.narrations):p.mkdir(exist_ok=True)
         self.lock=threading.RLock();self.montage_lock=threading.Lock();self.review_key=secrets.token_bytes(32);self.ai_lock=threading.Lock();self.wake=threading.Event();self.stop=False
         saved=json.loads(self.db.read_text(encoding='utf-8')) if self.db.exists() else {'posts':[],'assets':[]}
-        self.posts=saved['posts'];self.assets=saved['assets'];self.production=saved.get('production',{'scripts':[],'timelines':[],'strategies':[]});self.brands=load_profiles(self.data);self.production.setdefault('voiceovers',[]);self.production.setdefault('auto_videos',[]);self.production.setdefault('transcripts',[]);self.production.setdefault('brand_voices',{})
+        self.posts=saved['posts'];self.assets=saved['assets'];self.production=saved.get('production',{'scripts':[],'timelines':[],'strategies':[]});self.brands=load_profiles(self.data);self.production.setdefault('voiceovers',[]);self.production.setdefault('auto_videos',[]);self.production.setdefault('transcripts',[]);self.production.setdefault('brand_voices',{});self.production.setdefault('video_reviews',[]);self.production.setdefault('campaign_packages',[])
         for p in self.posts:
             for t in p['targets']:
                 if t['status']=='sending':t.update(status='needs_review',detail='Interrupted during upload. Check the destination before retrying.')
@@ -297,6 +297,86 @@ class SocialManager:
         if not self.ai_lock.acquire(blocking=False):raise ValueError('Another local writing task is running.')
         try:return (brand_copy if action=='brand-copy' else compose)(profile,kit,voice,data)
         finally:self.ai_lock.release()
+
+    def video_understand(self,data):
+        from video17 import understand
+        if data.get('confirm') is not True:raise ValueError('Confirm local analysis.')
+        with self.lock:src=self.asset_path(data.get('asset'))
+        if not src or src.stat().st_size>MAX_VIDEO:raise ValueError('Choose an available MP4 under 100 MiB.')
+        model=data.get('vision_model','')
+        if not isinstance(model,str):raise ValueError('Invalid vision model.')
+        if not self.ai_lock.acquire(blocking=False):raise ValueError('Another local AI task is running.')
+        if not self.montage_lock.acquire(blocking=False):
+            self.ai_lock.release();raise ValueError('Another media task is running.')
+        try:
+            result=understand(src,data.get('length',15),model,data.get('local_only_confirm'))
+            return self.save_production('video_reviews',dict(result,asset=data['asset']))
+        finally:self.montage_lock.release();self.ai_lock.release()
+
+    def campaign_package(self,data,kit,create=False):
+        from campaign17 import values,destination_copy,make_drafts
+        from creative16 import voice_values
+        from production import make_script
+        from promo_auto import render
+        from video17 import understand,render_variants
+        if data.get('confirm') is not True:raise ValueError('Confirm local creative production.')
+        vals=values(data,create);brand=data.get('brand');asset=data.get('asset','')
+        with self.lock:
+            if brand not in self.brands:raise ValueError('Choose a saved community.')
+            profile=copy.deepcopy(self.brands[brand]);voice=copy.deepcopy(self.production['brand_voices'].get(brand,voice_values({})))
+            src=self.asset_path(asset)
+            if asset and (not src or src.stat().st_size>MAX_VIDEO):raise ValueError('Choose an available MP4 under 100 MiB.')
+            synthetic=bool(src and (asset.startswith('g:') or any(a.get('synthetic') for a in self.assets if 'u:'+a['id']==asset)))
+        if not self.ai_lock.acquire(blocking=False):raise ValueError('Another local AI task is running.')
+        if not self.montage_lock.acquire(blocking=False):
+            self.ai_lock.release();raise ValueError('Another media task is running.')
+        bid=new_id();archive=self.exports/('creative-'+bid+'.zip');tmp=archive.with_suffix('.part');installed=[];entries=[];drafts=[]
+        try:
+            with tempfile.TemporaryDirectory(dir=self.uploads) as work:
+                folder=Path(work)
+                if not src:
+                    # A complete silent kinetic promo; fit protects the composed text from cropping.
+                    script=make_script(profile,vals['topic'],vals['facts'],vals['cta'],vals['model'])
+                    src,_,_,_,_=render(script,{'preset':'launch','aspect':'wide','animation':'slide','transition':'cut','mode':'silent'},folder)
+                    vals['reframe']='fit'
+                analysis=understand(src,vals['length'],vals['vision_model'],data.get('local_only_confirm'))
+                if not asset:
+                    analysis['selected']={'start':0,'end':analysis['duration'],'scene_changes':None,'audio_activity':None,'score':None}
+                    analysis['edit_samples']=analysis['samples']
+                    analysis['thumbnail_time']=max(analysis['samples'],key=lambda f:f['quality'])['time']
+                copies=destination_copy(profile,kit,voice,brand,vals)
+                color=(kit.get('colors') or ['#37DAEA'])[min(1,len(kit.get('colors') or ['#37DAEA'])-1)]
+                rendered=render_variants(src,analysis,vals['reframe'],vals['topic'],color,folder)
+                variants={};thumbs={}
+                with zipfile.ZipFile(tmp,'w',zipfile.ZIP_STORED) as z:
+                    for aspect,(video,thumb) in rendered.items():
+                        nid=new_id();dest=self.uploads/(nid+'.mp4');thumbdest=self.exports/('thumbnail-'+nid+'.png')
+                        z.write(video,aspect+'.mp4');z.write(thumb,aspect+'.png')
+                        video.replace(dest);installed.append(dest);thumb.replace(thumbdest);installed.append(thumbdest)
+                        entries.append({'id':nid,'name':vals['topic']+' · '+aspect,'size':dest.stat().st_size,'created':time.time(),'synthetic':synthetic,'type':'Smart campaign MP4'})
+                        variants[aspect]='u:'+nid;thumbs[aspect]='/creative-thumb/'+nid+'.png'
+                    with self.lock:
+                        if self.brands.get(brand)!=profile:raise ValueError('Community changed during production. Retry with the updated profile.')
+                        if create:
+                            drafts=make_drafts(vals,brand,profile,copies,variants,self.brands)
+                            if len(self.posts)+len(drafts)>5000:raise ValueError('Draft history limit reached.')
+                            for p in drafts:p['synthetic']=synthetic
+                    manifest={'topic':vals['topic'],'analysis':analysis,'reframe':vals['reframe'],'platforms':copies,'variants':variants,'thumbnails':thumbs,'draft_count':len(drafts),'group':drafts[0]['group_id'] if drafts else None}
+                    z.writestr('manifest.json',json.dumps(manifest,ensure_ascii=False,indent=2))
+                    for platform,p in copies.items():z.writestr('captions/'+platform+'.txt','\n\n---\n\n'.join(v['title']+'\n'+v['caption'] for v in p['variants']))
+                tmp.replace(archive)
+                result=dict(manifest,url='/creative-batch/'+bid+'.zip')
+                with self.lock:
+                    if self.brands.get(brand)!=profile or len(self.posts)+len(drafts)>5000:raise ValueError('Community or draft history changed. Retry.')
+                    old=self.production['campaign_packages'];self.assets.extend(entries);self.posts.extend(drafts)
+                    try:self.save_production('campaign_packages',result)
+                    except Exception:
+                        self.assets=[a for a in self.assets if a not in entries];self.posts=[p for p in self.posts if p not in drafts];self.production['campaign_packages']=old;raise
+            return result
+        except Exception:
+            for f in installed:f.unlink(missing_ok=True)
+            archive.unlink(missing_ok=True);raise
+        finally:tmp.unlink(missing_ok=True);self.montage_lock.release();self.ai_lock.release()
 
     def highlights(self,data):
         from clip_intelligence import render_highlights

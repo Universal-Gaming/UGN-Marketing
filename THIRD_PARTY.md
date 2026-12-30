@@ -21,3 +21,6 @@ The social manager uses Python's standard HTTP/TLS implementation to communicate
 - Stable Diffusion 1.5 checkpoint (CreativeML Open RAIL-M): https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5 — review model use restrictions.
 - Qwen2.5 3B via local Ollama: https://ollama.com/library/qwen2.5:3b — review Qwen model license before installation.
 Download approval is required; separate model storage remains under the selected portable installation (Ollama manages its own local files).
+
+## Preview 17 optional vision model
+- Qwen2.5-VL 3B via local Ollama: https://ollama.com/library/qwen2.5vl:3b — review model license and system requirements before installation. The tool sends sampled images only to the local loopback API when explicitly approved.

@@ -296,9 +296,10 @@ class Handler(BaseHTTPRequestHandler):
                 params=parse_qs(urlsplit(self.path).query)
                 return self.file(social.export(params.get('id',[''])[0],params.get('platform',['all'])[0]),attachment=True)
             except ValueError as e:return self.json(400,{'error':str(e)})
+        if social and re.fullmatch(r'/creative-thumb/[0-9a-f]{32}\.png',path):return self.file(social.exports/('thumbnail-'+path.rsplit('/',1)[1]))
         if social and re.fullmatch(r'/social-media/[0-9a-f]{32}\.mp4',path):
             return self.file(social.uploads/path.rsplit('/',1)[1])
-        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js','/campaign-studio.js','/dependencies.js','/growth-lab.js','/production.js','/preview15.js','/preview16.js'):
+        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js','/campaign-studio.js','/dependencies.js','/growth-lab.js','/production.js','/preview15.js','/preview16.js','/preview17.js'):
             file=s.root/'web'/('index.html' if path=='/' else path[1:])
             return self.file(file)
         if re.fullmatch(r'/media/[0-9a-f]{32}\.(mp4|png)',path):
@@ -387,6 +388,12 @@ class Handler(BaseHTTPRequestHandler):
                     if model and data.get('local_only_confirm') is not True:raise ValueError('Confirm Ollama cloud features are disabled.')
                     if not isinstance(model,str):raise ValueError('Invalid model.')
                     return self.json(200,content_ideas(profile,marketing.snapshot()['metrics'],data.get('campaign',''),data.get('goal',''),model))
+                if action=='optimize':
+                    from campaign17 import optimize
+                    if social and not social.ai_lock.acquire(blocking=False):raise ValueError('Another local AI task is running.')
+                    try:return self.json(200,optimize(marketing.snapshot()['metrics'],data))
+                    finally:
+                        if social:social.ai_lock.release()
                 if action=='advanced-dashboard':
                     from marketing import advanced_dashboard
                     return self.json(200,advanced_dashboard(marketing.snapshot()['metrics'],data.get('campaign',''),data.get('start'),data.get('end'),data.get('platform','')))
@@ -413,6 +420,10 @@ class Handler(BaseHTTPRequestHandler):
             if social and self.path.startswith('/api/social/'):
 
                 action=self.path.rsplit('/',1)[-1]
+                if action=='video-understand':return self.json(200,social.video_understand(data))
+                if action in ('repurpose','produce-campaign'):
+                    marketing=getattr(self.server,'marketing',None);kit=marketing.snapshot().get('brand_kits',{}).get(data.get('brand'),{}) if marketing else {}
+                    return self.json(201,social.campaign_package(data,kit,action=='produce-campaign'))
                 if action=='brand-voice':return self.json(200,social.save_brand_voice(data))
                 if action in ('brand-copy','compose-scenes'):
                     marketing=getattr(self.server,'marketing',None)

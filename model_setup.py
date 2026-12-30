@@ -14,6 +14,7 @@ WHISPER_MODEL_SHA='a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d
 SD15_URL='https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5/resolve/main/v1-5-pruned-emaonly.safetensors'
 SD15_SHA='6ce0161689b3853acaa03779ec93eafe75a02f4ced659bee03f50797806fa2fa'
 OLLAMA_MODEL='qwen2.5:3b'
+VISION_MODEL='qwen2.5vl:3b'
 LOCK=threading.Lock()
 STATE={'status':'idle','message':'Choose an optional model installation.'}
 
@@ -86,11 +87,12 @@ def install_wan(root=ROOT,model="t2v"):
         rel,digest=FILES[key]
         download(BASE+rel,digest,Path(root)/'engine'/'ComfyUI'/'models'/rel,12*1024*1024*1024)
 
-def ollama_pull():
+def ollama_pull(model=OLLAMA_MODEL):
+    if model not in (OLLAMA_MODEL,VISION_MODEL):raise ValueError('Choose a supported local model.')
     # Request the fixed local registry model only, no cloud model, no user data.
     from writing import NoRedirect
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
-    req=urllib.request.Request('http://127.0.0.1:11434/api/pull',data=json.dumps({'model':OLLAMA_MODEL,'stream':False}).encode(),headers={'Content-Type':'application/json'})
+    req=urllib.request.Request('http://127.0.0.1:11434/api/pull',data=json.dumps({'model':model,'stream':False}).encode(),headers={'Content-Type':'application/json'})
     try:
         with opener.open(req,timeout=3600) as r:d=json.loads(r.read(1024*1024))
         if d.get('status')!='success':raise ValueError()
@@ -102,7 +104,7 @@ def status(root=ROOT):
 
 def start(model,confirm,root=ROOT):
     if confirm is not True:raise ValueError('Approve the download and model license first.')
-    if model not in ('whisper','image','wan','vace','ollama'):raise ValueError('Choose an available model.')
+    if model not in ('whisper','image','wan','vace','ollama','vision'):raise ValueError('Choose an available model.')
     if os.name!='nt' or sys.maxsize<=2**32:raise ValueError('Model setup supports Windows x64.')
     if not LOCK.acquire(blocking=False):raise ValueError('Another model installation is running.')
     STATE.update(status='installing',message='Downloading '+model+' model. Large files may take time.',model=model)
@@ -112,6 +114,7 @@ def start(model,confirm,root=ROOT):
             elif model=='image':install_image(root)
             elif model=='wan':install_wan(root)
             elif model=='vace':install_wan(root,'vace')
+            elif model=='vision':ollama_pull(VISION_MODEL)
             else:ollama_pull()
             STATE.update(status='complete',message='Selected model installed. GPU weights require an existing compatible local engine; restart if needed.')
         except Exception:STATE.update(status='failed',message='Model setup failed. Check the connection, disk space, prerequisites and model integrity.')

@@ -1,9 +1,9 @@
 """Optional Ollama writing through the local loopback API, with local-model checks."""
-import json, urllib.request
+import base64,json, urllib.request
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 
-def generate(model,prompt,tokens=700,timeout=180):
+def generate(model,prompt,tokens=700,timeout=180,images=None):
     if not isinstance(model,str) or not 1<=len(model)<=100 or not all(c.isalnum() or c in '._:-' for c in model) or 'cloud' in model.lower():
         raise ValueError('Choose a downloaded local Ollama model, not a cloud model.')
     try:
@@ -13,7 +13,11 @@ def generate(model,prompt,tokens=700,timeout=180):
         entry=next((v for v in listing.get('models',[]) if v.get('name')==name or v.get('model')==name),None)
         if not entry or entry.get('remote_model') or entry.get('remote_host') or not isinstance(entry.get('size'),int) or entry['size']<100_000_000:
             raise ValueError('Choose an installed local model with downloaded weights.')
-        body=json.dumps({'model':name,'prompt':prompt,'stream':False,'format':'json','options':{'num_predict':tokens},'keep_alive':0}).encode()
+        payload={'model':name,'prompt':prompt,'stream':False,'format':'json','options':{'num_predict':tokens},'keep_alive':0}
+        if images is not None:
+            if not isinstance(images,list) or not 1<=len(images)<=4 or any(not isinstance(v,str) or len(v)>700000 or not base64.b64decode(v,validate=True).startswith(b'\xff\xd8') for v in images):raise ValueError('Invalid local vision input.')
+            payload['images']=images
+        body=json.dumps(payload).encode()
         req=urllib.request.Request('http://127.0.0.1:11434/api/generate',data=body,headers={'Content-Type':'application/json'})
         with opener.open(req,timeout=timeout) as r:raw=json.loads(r.read(1024*1024))
         if raw.get('done_reason')=='length':raise ValueError('Local model output was incomplete.')

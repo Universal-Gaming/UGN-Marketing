@@ -1,4 +1,6 @@
-# Preview 16 verification
+# Preview 17 verification
+Preview 17 adds real smart-cropped MP4s and thumbnails, frame heuristics, mocked local vision request, multi-destination ZIP and atomic draft production, optimization evidence checks, and browser smoke coverage. Local vision inference requires an installed compatible Ollama vision model and user hardware; CI exercises the API contract without running the model.
+
 Preview 16 adds 90-day campaigns, per-brand voice isolation, shot planning and mocked sequential image/VACE orchestration, real audio-preserving highlight and subtitle renders, SRT validation and browser controls. GPU inference itself requires user hardware and model files; CI validates orchestration, not visual quality.
 
 Preview 15 adds tests for 30-day manual drafts, measured-date analytics, actual automatic video and 3-format MP4 ZIP, timed audio renders, checksum-verified extraction and consent, and the optional real Whisper CPU integration. Browser smoke includes automatic video and a 30-day plan.
