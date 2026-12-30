@@ -313,7 +313,7 @@ class Handler(BaseHTTPRequestHandler):
         if social and re.fullmatch(r'/creative-thumb/[0-9a-f]{32}\.png',path):return self.file(social.exports/('thumbnail-'+path.rsplit('/',1)[1]))
         if social and re.fullmatch(r'/social-media/[0-9a-f]{32}\.mp4',path):
             return self.file(social.uploads/path.rsplit('/',1)[1])
-        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js','/campaign-studio.js','/dependencies.js','/growth-lab.js','/production.js','/preview15.js','/preview16.js','/preview17.js','/preview18.js','/preview19.js','/preview20.js','/preview21.js','/preview22.js'):
+        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js','/campaign-studio.js','/dependencies.js','/growth-lab.js','/production.js','/preview15.js','/preview16.js','/preview17.js','/preview18.js','/preview19.js','/preview20.js','/preview21.js','/preview22.js','/preview23.js'):
             file=s.root/'web'/('index.html' if path=='/' else path[1:])
             return self.file(file)
         if re.fullmatch(r'/media/[0-9a-f]{32}\.(mp4|png)',path):
@@ -364,6 +364,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/dependencies/install':
                 from dependencies import start
                 return self.json(202,start(data.get('confirm')))
+            intel=getattr(self.server,'intelligence',None)
+            if intel and self.path.startswith('/api/intelligence/'):
+                action=self.path.rsplit('/',1)[-1]
+                methods={'state':intel.snapshot,'competitor':intel.competitor_scan,'plan-preview':intel.plan_preview,'plan-apply':intel.plan_apply,'budget':intel.budget,'compare':intel.compare,'report':intel.report,'report-settings':intel.report_settings,'motion':intel.motion,'diagnostics':intel.diagnostics}
+                if action in methods:return self.json(200,methods[action](data))
+                return self.json(404,{'error':'Unknown intelligence action.'})
             growth=getattr(self.server,'growth',None)
             if growth and self.path.startswith('/api/growth22/'):
                 action=self.path.rsplit('/',1)[-1]
@@ -575,8 +581,10 @@ def serve(root,comfy,engine_enabled=True,open_browser=True):
     from growth22 import GrowthStudio
     from model_manager22 import ModelManager
     server.growth=GrowthStudio(manager,server.marketing,server.command_center,server.automation,server.controller,server.strategy);server.model_manager=ModelManager(s.root)
+    from intelligence23 import Intelligence
+    server.intelligence=Intelligence(manager,server.marketing,server.controller,server.strategy)
     threading.Thread(target=server.marketing.monitor_loop,daemon=True).start()
     url=f'http://{HOST}:{server.server_port}';print('UGN Marketing —',url,flush=True);print('Keep this window open. Ctrl+C stops the app.',flush=True)
     if open_browser: webbrowser.open(url)
     try: server.serve_forever()
-    finally: server.controller.stop.set();server.automation.stop.set();server.command_center.stop.set();server.storyboards.stop.set();server.marketing.watch_stop.set();manager.stop=True;manager.wake.set();s.stop=True;s.wake.set();server.server_close()
+    finally: server.intelligence.stop.set();server.controller.stop.set();server.automation.stop.set();server.command_center.stop.set();server.storyboards.stop.set();server.marketing.watch_stop.set();manager.stop=True;manager.wake.set();s.stop=True;s.wake.set();server.server_close()

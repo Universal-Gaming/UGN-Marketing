@@ -64,6 +64,7 @@ def sanitize(folder):
             if row.get('status') not in ('complete','failed','cancelled','interrupted'):row.update(status='interrupted',detail='Restored backup; review before requeuing.')
         for w in production.get('automation19',{}).get('workflows',[]):w.update(frequency='manual',last_period=None)
         for a in production.get('control20',{}).get('agents',[]):a.update(frequency='manual',last_period=None)
+        for setting in production.get('intelligence23',{}).get('report_settings',{}).values():setting['enabled']=False
         for key in ('automation19','control20','strategy21'):
             for r in production.get(key,{}).get('runs',[]):
                 if r.get('status')=='running':r.update(status='interrupted',detail='Restored backup; no automatic retry.')
@@ -123,6 +124,37 @@ def create_backup(root,destination,media=True):
         except FileExistsError:raise ValueError('Destination already exists.') from None
         except Exception:destination.unlink(missing_ok=True);raise
         return {'entries':len(manifest),'bytes':total,'path':str(destination)}
+def validate_archive(source,folder,extract):
+    total=0
+    with zipfile.ZipFile(source) as z:
+        infos=z.infolist()
+        if len(infos)>20001 or len({i.filename for i in infos})!=len(infos):raise ValueError('Invalid archive file list.')
+        mi=z.getinfo('manifest.json')
+        if mi.file_size>8*1024**2:raise ValueError('Oversized backup manifest.')
+        m=json.loads(z.read(mi));entries=m.get('entries')
+        if m.get('format')!='ugn-installation-backup' or m.get('version')!=1 or type(m.get('media'))!=bool or not isinstance(entries,list) or not 1<=len(entries)<=20000:raise ValueError('Invalid backup manifest.')
+        expected={'manifest.json'}
+        for e in entries:
+            name=e.get('path');size=e.get('size');sha=e.get('sha256')
+            if not isinstance(name,str) or name in expected or not allowed(name,m['media']) or type(size)!=int or size<0 or not isinstance(sha,str) or not re.fullmatch(r'[0-9a-f]{64}',sha):raise ValueError('Invalid backup entry.')
+            expected.add(name);info=z.getinfo(name);total+=size
+            if info.file_size!=size or total>MAX_TOTAL or name in JSONS and size>MAX_JSON or info.is_dir():raise ValueError('Backup entry size mismatch.')
+        if set(i.filename for i in infos)!=expected:raise ValueError('Unexpected archive members.')
+        if extract and shutil.disk_usage(folder).free<total+32*1024**2:raise ValueError('Not enough free disk space.')
+        for e in entries:
+            if extract or e['path'] in JSONS:
+                path=folder/e['path'];path.parent.mkdir(exist_ok=True)
+                with z.open(e['path']) as src,path.open('wb') as dst:size,sha=digest_stream(src,dst,e['size'])
+            else:
+                with z.open(e['path']) as src:size,sha=digest_stream(src,None,e['size'])
+            if size!=e['size'] or sha!=e['sha256']:raise ValueError('Backup checksum mismatch.')
+    return {'entries':len(entries),'bytes':total,'media':m['media']}
+
+def verify_backup(source):
+    # Stage metadata only; stream media without installing it.
+    with tempfile.TemporaryDirectory() as tmp:
+        folder=Path(tmp);result=validate_archive(Path(source),folder,False);sanitize(folder);return result
+
 def restore_backup(root,source):
     root=Path(root).resolve();source=Path(source).resolve();data=root/'data'
     if source.is_relative_to(data):raise ValueError('Choose an archive outside the target data folder.')
@@ -131,25 +163,7 @@ def restore_backup(root,source):
         if any(p.name!='instance.lock' for p in data.iterdir()):raise ValueError('Restore requires a fresh extraction with no existing application data.')
         with tempfile.TemporaryDirectory(dir=root) as tmp:
             folder=Path(tmp);total=0
-            with zipfile.ZipFile(source) as z:
-                infos=z.infolist()
-                if len(infos)>20001 or len({i.filename for i in infos})!=len(infos):raise ValueError('Invalid archive file list.')
-                mi=z.getinfo('manifest.json')
-                if mi.file_size>8*1024**2:raise ValueError('Oversized backup manifest.')
-                m=json.loads(z.read(mi));entries=m.get('entries')
-                if m.get('format')!='ugn-installation-backup' or m.get('version')!=1 or type(m.get('media'))!=bool or not isinstance(entries,list) or not 1<=len(entries)<=20000:raise ValueError('Invalid backup manifest.')
-                expected={'manifest.json'}
-                for e in entries:
-                    name=e.get('path');size=e.get('size');sha=e.get('sha256')
-                    if not isinstance(name,str) or name in expected or not allowed(name,m['media']) or type(size)!=int or size<0 or not isinstance(sha,str) or not re.fullmatch(r'[0-9a-f]{64}',sha):raise ValueError('Invalid backup entry.')
-                    expected.add(name);info=z.getinfo(name);total+=size
-                    if info.file_size!=size or total>MAX_TOTAL or name in JSONS and size>MAX_JSON or info.is_dir():raise ValueError('Backup entry size mismatch.')
-                if set(i.filename for i in infos)!=expected:raise ValueError('Unexpected archive members.')
-                if shutil.disk_usage(root).free<total+32*1024**2:raise ValueError('Not enough free disk space.')
-                for e in entries:
-                    path=folder/e['path'];path.parent.mkdir(exist_ok=True)
-                    with z.open(e['path']) as src,path.open('wb') as dst:size,sha=digest_stream(src,dst,e['size'])
-                    if size!=e['size'] or sha!=e['sha256']:raise ValueError('Backup checksum mismatch.')
+            result=validate_archive(source,folder,True)
             sanitize(folder)
             moved=[]
             try:
@@ -160,14 +174,17 @@ def restore_backup(root,source):
             except Exception:
                 for p in moved:p.replace(folder/p.name)
                 raise
-            return {'entries':len(entries),'bytes':total,'media':m['media']}
+            return result
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('action',choices=('backup','restore'));args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('action',choices=('backup','restore','verify'));args=parser.parse_args()
     print('Close UGN Marketing before using this offline tool. Credentials and model/runtime files are excluded.')
     if args.action=='backup':
         path=Path(input('New ZIP path (outside data): ').strip().strip('"')).expanduser()
         media=input('Include completed media and export files? [Y/n]: ').strip().lower() not in ('n','no')
         print(create_backup(ROOT,path,media))
+    elif args.action=='verify':
+        path=Path(input('Backup ZIP path: ').strip().strip('"')).expanduser()
+        print(verify_backup(path));print('Archive checksums and metadata validated; no data restored.')
     else:
         path=Path(input('Backup ZIP path: ').strip().strip('"')).expanduser()
         if input('Restore into this fresh extraction, disabling active work? Type RESTORE: ').strip()!='RESTORE':return

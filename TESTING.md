@@ -1,3 +1,6 @@
+# Preview 23 verification
+Preview 23 tests competitor repeat-scan changes and unavailable pages, signed editorial calendar approval and replay rejection, exact-cent budget allocation, community-scoped creative comparison and evidence thresholds, closed-period report deduplication and missing optional metrics, actual motion graphics rendering with original audio and source media preserved, read-only recovery diagnostics, and archive verification plus automation reset on restore. Browser smoke exercises the Marketing Intelligence interface end to end. External public-page fetches and Ollama outputs are mocked; no live publishing, ad spending, GPU inference or live Ollama inference is tested.
+
 # Preview 22 verification
 Preview 22 tests community-scoped audience evidence and a mocked local AI contract, forecast minimum sample threshold and missing metric coverage, stale/edited draft scheduling, unmeasured exploratory slots, signed variation approval and duplicate-run protection, actual six-second branded MP4 and persisted template, scoped automation dashboard and non-destructive model checksum verification. Browser smoke exercises Growth Intelligence end to end, including real MP4 download and persistence. Live Ollama inference, real social publication and GPU model inference are not tested.
 

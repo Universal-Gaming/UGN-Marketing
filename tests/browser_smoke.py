@@ -14,6 +14,7 @@ from control20 import ControlCenter
 from strategy21 import StrategyStudio
 from growth22 import GrowthStudio
 from model_manager22 import ModelManager
+from intelligence23 import Intelligence
 from test_marketing import HTML
 from test_preview3 import DID, URI, SESSION
 from test_preview7 import CFG,TOKEN
@@ -28,7 +29,7 @@ with tempfile.TemporaryDirectory() as d:
     root=Path(d);shutil.copytree(ROOT/'web',root/'web')
     s=Studio(root,root/'comfy',False)
     server=ThreadingHTTPServer(('127.0.0.1',0),Handler);server.studio=s
-    manager=SocialManager(s,False);server.social=manager;server.marketing=Marketing(s.data);server.storyboards=Storyboards(manager,False);server.command_center=CommandCenter(manager,server.marketing,False);server.automation=Automation(manager,server.marketing,False);server.controller=ControlCenter(manager,server.marketing,server.automation,False);server.strategy=StrategyStudio(manager,server.marketing,server.command_center,server.automation,server.controller);server.growth=GrowthStudio(manager,server.marketing,server.command_center,server.automation,server.controller,server.strategy);server.model_manager=ModelManager(s.root)
+    manager=SocialManager(s,False);server.social=manager;server.marketing=Marketing(s.data);server.storyboards=Storyboards(manager,False);server.command_center=CommandCenter(manager,server.marketing,False);server.automation=Automation(manager,server.marketing,False);server.controller=ControlCenter(manager,server.marketing,server.automation,False);server.strategy=StrategyStudio(manager,server.marketing,server.command_center,server.automation,server.controller);server.growth=GrowthStudio(manager,server.marketing,server.command_center,server.automation,server.controller,server.strategy);server.model_manager=ModelManager(s.root);server.intelligence=Intelligence(manager,server.marketing,server.controller,server.strategy,False)
     from narration import ffmpeg_path
     video=root/'fixture.mp4'
     subprocess.run([ffmpeg_path(),'-hide_banner','-loglevel','error','-y','-f','lavfi','-i','color=c=purple:s=160x120:r=24','-t','3','-c:v','libx264','-pix_fmt','yuv420p',str(video)],check=True)
@@ -675,10 +676,55 @@ with tempfile.TemporaryDirectory() as d:
             expect(page.locator('#g22Brand option')).to_have_count(3)
             page.locator('#g22Brand').select_option(brand)
             expect(page.locator('#g22Templates')).to_contain_text('Launch template')
+            page.locator('[data-tab="intelligence23"]').first.click()
+            expect(page.locator('#i23Brand option')).to_have_count(3)
+            page.locator('#i23Brand').select_option(brand)
+            page.locator('#i23Urls').fill('https://rival.example/')
+            page.locator('#i23Notes').fill('Observed a public community guide')
+            page.once('dialog',lambda dialog:dialog.accept())
+            page.locator('#i23Competitor').click()
+            expect(page.locator('#i23CompetitorResult')).to_contain_text('Public HTML checked')
+            page.locator('#i23Calendar').fill('Editorial launch')
+            page.locator('#i23Topic').fill('Original creator event')
+            page.locator('#i23Facts').fill('A community event')
+            page.locator('#i23CTA').fill('Join today')
+            page.locator('#i23Plan').click()
+            expect(page.locator('#i23PlanResult')).to_contain_text('Practical guide')
+            page.once('dialog',lambda dialog:dialog.accept())
+            page.locator('#i23Apply').click()
+            expect(page.locator('#i23Calendars')).to_contain_text('Editorial launch · 7 manual drafts')
+            page.locator('#i23BudgetRows select').first.select_option('discord')
+            page.locator('#i23BudgetCalc').click()
+            expect(page.locator('#i23BudgetResult')).to_contain_text('USD 100.00 total')
+            page.locator('#i23Group').select_option(label='Editorial launch · discord (7)')
+            page.locator('#i23Compare').click()
+            expect(page.locator('#i23CompareResult')).to_contain_text('Post reference:')
+            page.locator('#i23Report').click()
+            expect(page.locator('#i23Reports')).to_contain_text('weekly')
+            page.locator('#i23Enabled').check()
+            page.once('dialog',lambda dialog:dialog.accept())
+            page.locator('#i23Settings').click()
+            expect(page.locator('#i23Message')).to_contain_text('Reporting settings saved')
+            page.locator('#i23Asset').select_option(key)
+            page.locator('#i23Headline').fill('Original community title')
+            page.locator('#i23Aspect').select_option('square')
+            page.once('dialog',lambda dialog:dialog.accept())
+            page.locator('#i23Motion').click()
+            expect(page.locator('#i23MotionResult')).to_contain_text('Download MP4',timeout=30000)
+            with page.expect_download() as result:page.locator('#i23MotionResult').get_by_text('Download MP4').click()
+            assert Path(result.value.path()).stat().st_size>1000
+            page.locator('#i23Diagnostics').click()
+            expect(page.locator('#i23DiagnosticResult')).to_contain_text('Missing media')
+            page.reload()
+            page.locator('[data-tab="intelligence23"]').first.click()
+            expect(page.locator('#i23Brand option')).to_have_count(3)
+            page.locator('#i23Brand').select_option(brand)
+            expect(page.locator('#i23Calendars')).to_contain_text('Editorial launch')
+            expect(page.locator('#i23Enabled')).to_be_checked()
             page.set_viewport_size({'width':390,'height':844})
             assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 2'), 'mobile page overflow'
             assert not errors,errors
             browser.close()
     finally:
         s.stop=True;s.wake.set();manager.stop=True;manager.wake.set();server.shutdown();server.server_close();th.join()
-print('Browser smoke passed: audience insights, forecast threshold, reviewed draft scheduling, variants, real advanced template MP4, automation dashboard, model inventory and persistence; campaign strategy, saved pipeline, content scoring, validated analytics import, recommendations, health and persistence; conditional agents, optimization, audit, campaign clone, approval, publishing dashboard, backup/restore; workflows, reports, segments, recycling, brand checks, real ad PNGs, asset library, workflow persistence; command center, posting evidence, calendar review, A/B, competitor strategy, queue and dashboard; production script and saved edits, guarded scene images, timed SRT/WAV, real timeline render, strategy draft creation, calendar drag and persisted move, reusable campaign template, Growth Lab assistant and hashtags, public-page comparison, real bulk MP4/PNG archive, monthly report export, LinkedIn and Slack mock connections, branded thumbnail PNG and persisted kit/logo, video effects, content ideas, weekly report export, onboarding starter campaign, TikTok mock connection, branded video bookends, performance comparison report, Facebook and Instagram connections, real template campaign creation, Mastodon and Threads connection, dependency status, campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')
+print('Browser smoke passed: competitor snapshots, editorial draft calendar, budget scenarios, creative comparison, growth reports, actual motion graphics MP4, recovery diagnostics and persistence; audience insights, forecast threshold, reviewed draft scheduling, variants, real advanced template MP4, automation dashboard, model inventory and persistence; campaign strategy, saved pipeline, content scoring, validated analytics import, recommendations, health and persistence; conditional agents, optimization, audit, campaign clone, approval, publishing dashboard, backup/restore; workflows, reports, segments, recycling, brand checks, real ad PNGs, asset library, workflow persistence; command center, posting evidence, calendar review, A/B, competitor strategy, queue and dashboard; production script and saved edits, guarded scene images, timed SRT/WAV, real timeline render, strategy draft creation, calendar drag and persisted move, reusable campaign template, Growth Lab assistant and hashtags, public-page comparison, real bulk MP4/PNG archive, monthly report export, LinkedIn and Slack mock connections, branded thumbnail PNG and persisted kit/logo, video effects, content ideas, weekly report export, onboarding starter campaign, TikTok mock connection, branded video bookends, performance comparison report, Facebook and Instagram connections, real template campaign creation, Mastodon and Threads connection, dependency status, campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')
