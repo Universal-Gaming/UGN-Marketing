@@ -187,6 +187,43 @@ class SocialManager:
         if update['status']!='manual_ready':raise ValueError(update['detail'])
         return receipt
 
+    def creative_batches(self):
+        result=[]
+        for path in self.exports.glob('creative-*.zip'):
+            match=re.fullmatch(r'creative-([0-9a-f]{32})\.zip',path.name)
+            if not match or not path.is_file():continue
+            try:stat=path.stat()
+            except OSError:continue
+            result.append({'id':match.group(1),'url':'/creative-batch/'+match.group(1)+'.zip','created':stat.st_mtime,'size':stat.st_size})
+        return sorted(result,key=lambda r:r['created'],reverse=True)[:30]
+
+    def bulk_creatives(self,data):
+        from bulk_creative import batch_values,render_batch
+        values=batch_values(data)
+        if data.get('confirm') is not True:raise ValueError('Confirm local batch rendering.')
+        if not self.montage_lock.acquire(blocking=False):raise ValueError('Another media edit is running.')
+        bid=new_id();archive=self.exports/('creative-'+bid+'.zip');tmp=archive.with_suffix('.part');installed=[]
+        try:
+            with tempfile.TemporaryDirectory(dir=self.uploads) as work:
+                rendered=render_batch(values,work);assets=[]
+                with zipfile.ZipFile(tmp,'w',zipfile.ZIP_STORED) as z:
+                    for n,(d,video,thumb) in enumerate(rendered,1):
+                        nid=new_id();entry={'id':nid,'name':d['title'],'size':video.stat().st_size,'created':time.time(),'synthetic':False,'type':'Batch template MP4'}
+                        z.write(video,f'{n:02d}/promo.mp4');z.write(thumb,f'{n:02d}/thumbnail.png')
+                        dest=self.uploads/(nid+'.mp4');video.replace(dest);installed.append(dest);assets.append(entry)
+                    z.writestr('manifest.json',json.dumps({'variants':[dict(v,asset='u:'+a['id']) for v,a in zip(values,assets)]},ensure_ascii=False,indent=2))
+                tmp.replace(archive)
+                with self.lock:
+                    self.assets.extend(assets)
+                    try:self.save()
+                    except Exception:
+                        self.assets=[a for a in self.assets if a not in assets];raise
+            return {'id':bid,'url':'/creative-batch/'+bid+'.zip','assets':['u:'+a['id'] for a in assets],'count':len(assets)}
+        except Exception:
+            for path in installed:path.unlink(missing_ok=True)
+            archive.unlink(missing_ok=True);raise
+        finally:tmp.unlink(missing_ok=True);self.montage_lock.release()
+
     def effect_video(self,data):
         from effects import apply_effect,FILTERS
         asset=data.get('asset');style=data.get('style')

@@ -171,7 +171,7 @@ class Marketing:
     def __init__(self,data):
         self.path=Path(data)/'marketing.json';self.lock=threading.RLock();self.auditing=threading.Lock()
         self.state=json.loads(self.path.read_text(encoding='utf-8')) if self.path.exists() else {'audits':[],'metrics':[],'links':[]}
-        self.state.setdefault('brand_kits',{});self.state.setdefault('weekly_reports',[]);self.state.setdefault('design',{});self.state.setdefault('public_stats',[]);self.state.setdefault('watches',[])
+        self.state.setdefault('monthly_reports',[]);self.state.setdefault('competitor_reports',[]);self.state.setdefault('campaign_templates',[]);self.state.setdefault('brand_kits',{});self.state.setdefault('weekly_reports',[]);self.state.setdefault('design',{});self.state.setdefault('public_stats',[]);self.state.setdefault('watches',[])
         self.watch_stop=threading.Event();self.watch_lock=threading.Lock()
         self.stats_key_path=Path(data)/'private'/'youtube-stats.json'
     def save(self):
@@ -209,6 +209,35 @@ class Marketing:
             if data.get(key) not in choices:raise ValueError('Invalid artwork option.')
             values[key]=data[key]
         with self.lock:self.state['design']=values;self.save()
+    def compare(self,primary,competitors):
+        from growth_lab import compare_pages
+        if not self.auditing.acquire(blocking=False):raise ValueError('Another website check is running.')
+        try:report=compare_pages(primary,competitors)
+        finally:self.auditing.release()
+        with self.lock:self.state['competitor_reports']=[report,*self.state['competitor_reports']][:10];self.save()
+        return report
+    def save_campaign_template(self,values):
+        with self.lock:
+            rr=self.state['campaign_templates']
+            existing=next((t for t in rr if t['brand']==values['brand'] and t['name'].casefold()==values['name'].casefold()),None)
+            if existing:raise ValueError('A template with that name exists. Choose another name or remove the original.')
+            if len(rr)>=100:raise ValueError('Limit of 100 saved campaign templates.')
+            entry=dict(values,id=uuid.uuid4().hex);rr.append(entry);self.save()
+            return copy.deepcopy(entry)
+    def remove_campaign_template(self,id):
+        with self.lock:
+            if not any(t['id']==id for t in self.state['campaign_templates']):raise ValueError('Unknown template.')
+            self.state['campaign_templates']=[t for t in self.state['campaign_templates'] if t['id']!=id];self.save()
+    def monthly_report(self,today=None,refresh=False):
+        from growth_lab import monthly_report,month_dates
+        today=today or dt.date.today();start,end,_,_=month_dates(today)
+        with self.lock:
+            existing=next((r for r in self.state['monthly_reports'] if r['start']==start),None)
+            if existing and not refresh:return copy.deepcopy(existing)
+            if not refresh and not any(start<=r['date']<=end for r in self.state['metrics']):return None
+            report=monthly_report(self.state['metrics'],today)
+            self.state['monthly_reports']=[report,*[r for r in self.state['monthly_reports'] if r['start']!=start]][:24];self.save()
+            return copy.deepcopy(report)
     def save_kit(self,brand,data):
         from growth import kit_values
         values=kit_values(data)
@@ -291,7 +320,7 @@ class Marketing:
         finally:self.watch_lock.release()
     def monitor_loop(self):
         while not self.watch_stop.is_set():
-            try:self.weekly_report()
+            try:self.weekly_report();self.monthly_report()
             except (ValueError,OSError):pass
             self.monitor_tick()
             self.watch_stop.wait(30)

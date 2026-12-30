@@ -261,10 +261,12 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/images':
             with s.lock:return self.json(200,{'jobs':[j for j in reversed(s.jobs) if j.get('kind')=='image'],'checkpoints':checkpoints(s.comfy),'engine_enabled':s.enabled})
         social=getattr(self.server,'social',None)
+        if social and path=='/api/social/creative-batches':return self.json(200,{'batches':social.creative_batches()})
         if social and path=='/api/social/state':return self.json(200,social.snapshot())
         if social and path=='/api/social/voices':
             from narration import voices
             return self.json(200,{'voices':voices()})
+        if social and re.fullmatch(r'/creative-batch/[0-9a-f]{32}\.zip',path):return self.file(social.exports/('creative-'+path.rsplit('/',1)[1]),attachment=True)
         if social and re.fullmatch(r'/narration/[0-9a-f]{32}\.wav',path):return self.file(social.narrations/path.rsplit('/',1)[-1],attachment=True)
         if social and path=='/api/social/reports':
             from campaigns import campaign_reports
@@ -279,7 +281,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:return self.json(400,{'error':str(e)})
         if social and re.fullmatch(r'/social-media/[0-9a-f]{32}\.mp4',path):
             return self.file(social.uploads/path.rsplit('/',1)[1])
-        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js','/campaign-studio.js','/dependencies.js'):
+        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js','/campaign-studio.js','/dependencies.js','/growth-lab.js'):
             file=s.root/'web'/('index.html' if path=='/' else path[1:])
             return self.file(file)
         if re.fullmatch(r'/media/[0-9a-f]{32}\.(mp4|png)',path):
@@ -330,6 +332,27 @@ class Handler(BaseHTTPRequestHandler):
             marketing=getattr(self.server,'marketing',None)
             if marketing and self.path.startswith('/api/marketing/'):
                 action=self.path.rsplit('/',1)[-1]
+                if action=='compare-pages':return self.json(200,marketing.compare(data.get('primary'),data.get('competitors')))
+                if action=='monthly-report':return self.json(200,marketing.monthly_report(refresh=True))
+                if action=='campaign-template-save':
+                    if not social:raise ValueError('Community unavailable.')
+                    from growth_lab import campaign_template
+                    from social import PLATFORMS,validate
+                    with social.lock:values=campaign_template(data,social.brands,PLATFORMS,validate)
+                    return self.json(201,marketing.save_campaign_template(values))
+                if action=='campaign-template-remove':
+                    marketing.remove_campaign_template(data.get('id'));return self.json(200,{'ok':True})
+                if action in ('assistant','hashtags'):
+                    if not social:raise ValueError('Community unavailable.')
+                    from growth_lab import assistant,hashtags
+                    with social.lock:profile=dict(social.brands[data.get('brand')])
+                    if action=='hashtags':return self.json(200,hashtags(profile,data.get('topic',''),data.get('platform')))
+                    model=data.get('model','')
+                    if model and data.get('local_only_confirm') is not True:raise ValueError('Confirm Ollama cloud features are disabled.')
+                    if not social.ai_lock.acquire(blocking=False):raise ValueError('Another local writing task is running.')
+                    try:result=assistant(profile,data.get('question',''),data.get('campaign',''),marketing.snapshot()['metrics'],model)
+                    finally:social.ai_lock.release()
+                    return self.json(200,result)
                 if action=='brand-kit':
                     brand=data.get('brand')
                     if not social or brand not in social.brands:raise ValueError('Choose a saved community.')
@@ -377,6 +400,7 @@ class Handler(BaseHTTPRequestHandler):
                 if action=='draft':return self.json(201,{'post':social.save_draft(data)})
                 if action=='starter-campaign':return self.json(201,{'posts':social.starter_campaign(data.get('brand'))})
                 if action=='tiktok-inbox':return self.json(200,{'receipt':social.send_tiktok(data)})
+                if action=='bulk-creatives':return self.json(201,social.bulk_creatives(data))
                 if action=='video-effect':return self.json(201,{'asset':social.effect_video(data)})
                 if action=='branded-video':return self.json(201,{'asset':social.branded_video(data)})
                 if action=='template-video':return self.json(201,{'asset':social.template_video(data)})
