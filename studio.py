@@ -61,10 +61,8 @@ def safe_reference(data, dest):
 def encode_frames(paths, target):
     if not paths or not all(p.is_file() for p in paths): raise RuntimeError('Engine did not return a complete frame sequence.')
     target.parent.mkdir(parents=True,exist_ok=True)
-    ffmpeg=shutil.which('ffmpeg')
-    if not ffmpeg:
-        import imageio_ffmpeg
-        ffmpeg=imageio_ffmpeg.get_ffmpeg_exe()
+    from dependencies import ffmpeg_path
+    ffmpeg=ffmpeg_path()
     # Fixed safe filenames with contiguous numbering, independent of ComfyUI counters.
     import tempfile
     with tempfile.TemporaryDirectory(prefix='encode-',dir=target.parent) as tmp:
@@ -248,6 +246,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.host_ok(): return self.json(403,{'error':'Local access only.'})
         path=urlsplit(self.path).path;s=self.server.studio
+        if path=='/api/dependencies':
+            from dependencies import status
+            return self.json(200,status())
         if path=='/api/status': return self.json(200,s.status())
         marketing=getattr(self.server,'marketing',None)
         if marketing and path=='/api/marketing/state':return self.json(200,marketing.snapshot())
@@ -323,6 +324,9 @@ class Handler(BaseHTTPRequestHandler):
             length=int(self.headers.get('Content-Length','0'))
             if not 0<length<=MAX_BODY: raise ValueError('Invalid request size.')
             data=json.loads(self.rfile.read(length))
+            if self.path=='/api/dependencies/install':
+                from dependencies import start
+                return self.json(202,start(data.get('confirm')))
             marketing=getattr(self.server,'marketing',None)
             if marketing and self.path.startswith('/api/marketing/'):
                 action=self.path.rsplit('/',1)[-1]
@@ -379,6 +383,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif action=='delete':social.delete_draft(data.get('id'))
                 elif action=='discord':social.connect_discord(data.get('brand'),data.get('webhook'))
                 elif action=='bluesky':social.connect_bluesky(data.get('brand'),data.get('handle'),data.get('password'))
+                elif action in ('mastodon','threads'):social.connect_text_social(data.get('brand'),action,data)
                 elif action=='telegram':social.connect_telegram(data.get('brand'),data.get('token'),data.get('channel'))
                 elif action=='disconnect':social.disconnect(data.get('brand'),data.get('platform'))
                 else:return self.json(404,{'error':'Unknown social action.'})

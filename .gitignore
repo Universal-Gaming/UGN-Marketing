@@ -5,3 +5,4 @@ __pycache__/
 *.part
 runtime/
 dist/
+media-tools/

@@ -8,7 +8,7 @@ from urllib.parse import urlsplit,urljoin,urlunsplit,parse_qsl,urlencode
 MAX_HTML=2*1024*1024
 METRICS=('impressions','clicks','engagements','conversions')
 COLUMNS=('date','platform','campaign',*METRICS)
-PLATFORMS=('discord','youtube','tiktok','instagram','facebook','x','reddit','bluesky','telegram','website','other')
+PLATFORMS=('discord','youtube','tiktok','instagram','facebook','x','reddit','bluesky','telegram','mastodon','threads','website','other')
 
 def safe_url(value):
     if not isinstance(value,str) or len(value)>2048 or any(c.isspace() or ord(c)<32 for c in value):raise ValueError('Enter a valid public website URL.')

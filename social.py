@@ -2,7 +2,7 @@
 from __future__ import annotations
 import copy, datetime as dt, hashlib, hmac, json, math, os, re, secrets, shutil, subprocess, tempfile, threading, time, uuid, zipfile
 from pathlib import Path
-from publishers import check_webhook, discord_publish, youtube_publish, bluesky_publish, bluesky_session, bluesky_credentials, telegram_credentials, telegram_publish, private_write, private_read, PublishRejected, PublishUncertain, MAX_VIDEO
+from publishers import check_webhook, discord_publish, youtube_publish, bluesky_publish, bluesky_session, bluesky_credentials, telegram_credentials, telegram_publish, mastodon_credentials, mastodon_publish, threads_credentials, threads_publish, private_write, private_read, PublishRejected, PublishUncertain, MAX_VIDEO
 
 from profiles import load_profiles,save_profiles,profile_values,profile_id
 
@@ -15,6 +15,8 @@ PLATFORMS={
  'x':{'name':'X','auto':False,'url':'https://x.com/compose/post','note':'Manual composer · API not connected'},
  'reddit':{'name':'Reddit','auto':False,'url':'https://www.reddit.com/submit','note':'Manual composer · respect subreddit rules'},
  'telegram':{'name':'Telegram','auto':True,'url':'https://web.telegram.org/','note':'Owned broadcast channel · bot text or MP4 up to 20 MiB'},
+ 'mastodon':{'name':'Mastodon','auto':True,'url':'https://mastodon.social/','note':'Official API · public text only; supported servers'},
+ 'threads':{'name':'Threads','auto':True,'url':'https://www.threads.com/','note':'Official API · text only; approved developer token required'},
  'bluesky':{'name':'Bluesky','auto':True,'url':'https://bsky.app/','note':'Official API · text and links only; media manual'}
 }
 ID=re.compile(r'^[0-9a-f]{32}$')
@@ -22,8 +24,8 @@ def new_id():return uuid.uuid4().hex
 def account_brand(brand):return brand
 
 def caption_for(brand,caption,platform,brands):
-    if platform not in ('x','bluesky','telegram'):return caption
-    limit={'x':280,'bluesky':300,'telegram':1024}[platform]
+    if platform not in ('x','bluesky','telegram','mastodon','threads'):return caption
+    limit={'x':280,'bluesky':300,'telegram':1024,'mastodon':500,'threads':500}[platform]
     if len(caption)<=limit:return caption
     link=brands[brand]['site']
     if not link or link not in caption or len(link)>limit-3:return caption[:limit-1].rstrip()+'…'
@@ -116,7 +118,7 @@ class SocialManager:
         c=self.config(brand,key)
         return hashlib.sha256(json.dumps(c,sort_keys=True).encode()).hexdigest() if c else None
     def connections(self):
-        return {b:{p:bool(self.config(b,p)) for p in ('discord','youtube','bluesky','telegram')} for b in self.brands}
+        return {b:{p:bool(self.config(b,p)) for p in ('discord','youtube','bluesky','telegram','mastodon','threads')} for b in self.brands}
     def telegram_destination(self,brand):
         c=self.config(brand,'telegram')
         return (str(c.get('channel_title','Channel'))+' ('+str(c.get('chat_id',''))+')') if c else ''
@@ -140,6 +142,16 @@ class SocialManager:
         with self.lock:
             if any(p['brand']==brand and any(t['platform']=='telegram' and t['status']=='sending' for t in p['targets']) for p in self.posts):raise ValueError('Wait for active upload to finish.')
             private_write(self.credential_path(brand,'telegram'),config)
+    def connect_text_social(self,brand,key,data):
+        if brand not in self.brands or key not in ('mastodon','threads'):raise ValueError('Unknown connection.')
+        try:cfg=mastodon_credentials(data.get('host'),data.get('token')) if key=='mastodon' else threads_credentials(data.get('token'))
+        except PublishRejected as e:raise ValueError(str(e)) from None
+        with self.lock:
+            if any(p['brand']==brand and any(t['platform']==key and t['status']=='sending' for t in p['targets']) for p in self.posts):raise ValueError('Wait for active upload to finish.')
+            private_write(self.credential_path(brand,key),cfg)
+    def text_destination(self,brand,key):
+        cfg=self.config(brand,key)
+        return ('@'+cfg['username']+('@'+cfg['host'] if key=='mastodon' else ' (Threads)')) if cfg else ''
     def narration(self,data):
         from narration import synthesize,mux
         mode=data.get('mode')
@@ -162,7 +174,7 @@ class SocialManager:
         finally:self.montage_lock.release()
 
     def disconnect(self,brand,platform):
-        if brand not in self.brands or platform not in ('discord','youtube','bluesky','telegram'):raise ValueError('Invalid connection.')
+        if brand not in self.brands or platform not in ('discord','youtube','bluesky','telegram','mastodon','threads'):raise ValueError('Invalid connection.')
         with self.lock:
             # Never change an account during a confirmed in-flight attempt.
             if any(account_brand(p['brand'])==account_brand(brand) and any(t['platform']==platform and t['status']=='sending' for t in p['targets']) for p in self.posts):raise ValueError('Wait for active upload to finish.')
@@ -232,10 +244,8 @@ class SocialManager:
         with self.lock:src=self.asset_path(asset)
         if not src:raise ValueError('Choose an available video first.')
         if src.stat().st_size>MAX_VIDEO:raise ValueError('Input exceeds the 100 MiB media tool limit.')
-        ffmpeg=shutil.which('ffmpeg')
-        if not ffmpeg:
-            try:import imageio_ffmpeg;ffmpeg=imageio_ffmpeg.get_ffmpeg_exe()
-            except ImportError:raise ValueError('FFmpeg unavailable. Install the video engine or install FFmpeg on PATH.')
+        from dependencies import ffmpeg_path
+        ffmpeg=ffmpeg_path()
         w,h=sizes[aspect];id=new_id();tmp=self.uploads/(id+'.part.mp4');dest=self.uploads/(id+'.mp4')
         vf=f'scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1'
         try:
@@ -258,10 +268,8 @@ class SocialManager:
             sources=[self.asset_path(a) for a in assets]
             synthetic=any(a.startswith('g:') or any(x.get('synthetic') for x in self.assets if 'u:'+x['id']==a) for a in assets)
         if any(not p or p.stat().st_size>MAX_VIDEO for p in sources):raise ValueError('Every scene must be an available MP4 under 100 MiB.')
-        ffmpeg=shutil.which('ffmpeg')
-        if not ffmpeg:
-            try:import imageio_ffmpeg;ffmpeg=imageio_ffmpeg.get_ffmpeg_exe()
-            except ImportError:raise ValueError('Install FFmpeg on PATH or start with the video engine.')
+        from dependencies import ffmpeg_path
+        ffmpeg=ffmpeg_path()
         if not self.montage_lock.acquire(blocking=False):raise ValueError('Another promotional video is being assembled.')
         id=new_id();tmp=self.uploads/(id+'.part.mp4');dest=self.uploads/(id+'.mp4');w,h=sizes[aspect]
         try:
@@ -339,7 +347,7 @@ class SocialManager:
             if t['mode']=='auto':
                 key=t['platform'];fingerprint=self.fingerprint(p['brand'],key)
                 if not fingerprint:raise ValueError(f'Connect {PLATFORMS[key]["name"]} for this brand first.')
-                if key=='bluesky' and (p['asset'] or p['render']):raise ValueError('Bluesky autopublishing supports text only. Choose manual for campaigns with media.')
+                if key in ('bluesky','mastodon','threads') and (p['asset'] or p['render']):raise ValueError(PLATFORMS[key]['name']+' autopublishing supports text only. Choose manual for campaigns with media.')
                 if key=='youtube' and not (p['asset'] or p['render']):raise ValueError('YouTube requires a video asset or automatic generation.')
                 t['account']=fingerprint
         return p
@@ -367,7 +375,7 @@ class SocialManager:
                 reason=''
                 if any(t['status']!='draft' for t in p['targets']):reason='Not an editable draft'
                 elif p['asset'] or p['render']:reason='Existing or planned video'
-                elif any(t['mode']=='auto' and (t['platform']=='bluesky' or t['platform']=='discord' and source.stat().st_size>8*1024*1024 or t['platform']=='telegram' and source.stat().st_size>20*1024*1024) for t in p['targets']):reason='Incompatible automatic destination'
+                elif any(t['mode']=='auto' and (t['platform'] in ('bluesky','mastodon','threads') or t['platform']=='discord' and source.stat().st_size>8*1024*1024 or t['platform']=='telegram' and source.stat().st_size>20*1024*1024) for t in p['targets']):reason='Incompatible automatic destination'
                 if reason:skipped.append({'title':p['title'],'reason':reason})
                 else:drafts.append(p)
             if not drafts or len(drafts)>14:raise ValueError('No eligible empty drafts (maximum 14). Existing media and incompatible destinations are protected.')
@@ -396,7 +404,7 @@ class SocialManager:
             ticket=hmac.new(self.review_key,json.dumps([prepared,[self.brands[p['brand']] for p in prepared]],sort_keys=True,ensure_ascii=False).encode(),hashlib.sha256).hexdigest()
             items=[]
             for p in prepared:
-                items.append({'id':p['id'],'title':p['title'],'brand':self.brands[p['brand']]['name'],'due':p['due'],'asset':p['asset'],'render':p['render'],'prompt':p['prompt'] if p['render'] else '', 'privacy':p['privacy'],'made_for_kids':p['made_for_kids'],'synthetic':p['synthetic'],'targets':[{'platform':t['platform'],'mode':t['mode'],'caption':caption_for(p['brand'],p['caption'],t['platform'],self.brands),'destination':self.telegram_destination(p['brand']) if t['platform']=='telegram' and t['mode']=='auto' else ''} for t in p['targets']]})
+                items.append({'id':p['id'],'title':p['title'],'brand':self.brands[p['brand']]['name'],'due':p['due'],'asset':p['asset'],'render':p['render'],'prompt':p['prompt'] if p['render'] else '', 'privacy':p['privacy'],'made_for_kids':p['made_for_kids'],'synthetic':p['synthetic'],'targets':[{'platform':t['platform'],'mode':t['mode'],'caption':caption_for(p['brand'],p['caption'],t['platform'],self.brands),'destination':self.telegram_destination(p['brand']) if t['platform']=='telegram' and t['mode']=='auto' else self.text_destination(p['brand'],t['platform']) if t['platform'] in ('mastodon','threads') and t['mode']=='auto' else ''} for t in p['targets']]})
             return ticket,items,prepared
 
     def bulk_schedule(self,group,ticket,confirm):
@@ -414,10 +422,8 @@ class SocialManager:
             src=self.asset_path(asset)
             synthetic=bool(src and (asset.startswith('g:') or any(a.get('synthetic') for a in self.assets if 'u:'+a['id']==asset)))
         if not src or src.stat().st_size>MAX_VIDEO:raise ValueError('Choose an available MP4 under 100 MiB.')
-        ffmpeg=shutil.which('ffmpeg')
-        if not ffmpeg:
-            try:import imageio_ffmpeg;ffmpeg=imageio_ffmpeg.get_ffmpeg_exe()
-            except ImportError:raise ValueError('Install FFmpeg with libass or use the SRT download.')
+        from dependencies import ffmpeg_path
+        ffmpeg=ffmpeg_path()
         if not self.montage_lock.acquire(blocking=False):raise ValueError('Another media edit is in progress.')
         id=new_id();dest=self.uploads/(id+'.mp4')
         try:
@@ -461,7 +467,7 @@ class SocialManager:
             posts=copy.deepcopy(self.posts)
             for p in posts:
                 for t in p['targets']:t.pop('account',None)
-            return {'brands':copy.deepcopy(self.brands),'platforms':PLATFORMS,'posts':posts,'assets':self.asset_list(),'connections':self.connections(),'telegram_destinations':{b:self.telegram_destination(b) for b in self.brands},'engine_available':self.studio.enabled}
+            return {'brands':copy.deepcopy(self.brands),'platforms':PLATFORMS,'posts':posts,'assets':self.asset_list(),'connections':self.connections(),'telegram_destinations':{b:self.telegram_destination(b) for b in self.brands},'text_destinations':{b:{k:self.text_destination(b,k) for k in ('mastodon','threads')} for b in self.brands},'engine_available':self.studio.enabled}
 
     def export(self,id,platform):
         with self.lock:
@@ -534,6 +540,8 @@ class SocialManager:
                 if key=='discord':receipt=discord_publish(cfg['webhook'],caption,media)
                 elif key=='bluesky':receipt=bluesky_publish(cfg,caption,media)
                 elif key=='telegram':receipt=telegram_publish(cfg,caption,media)
+                elif key=='mastodon':receipt=mastodon_publish(cfg,caption,media)
+                elif key=='threads':receipt=threads_publish(cfg,caption,media)
                 else:receipt=youtube_publish(cfg,p,caption,media)
                 update={'status':'published','receipt':receipt,'detail':receipt['detail'],'finished':time.time()}
             except PublishRejected as e:update={'status':'failed','detail':str(e),'finished':time.time()}

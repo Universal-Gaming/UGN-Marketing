@@ -38,12 +38,7 @@ def synthesize(data,path):
         if not 0<duration<=240:raise ValueError('Narration must be shorter than four minutes.')
         return duration
     except (OSError,wave.Error,ZeroDivisionError):raise ValueError('Windows did not produce a valid WAV file.') from None
-def ffmpeg_path():
-    ff=shutil.which('ffmpeg')
-    if not ff:
-        try:import imageio_ffmpeg;ff=imageio_ffmpeg.get_ffmpeg_exe()
-        except ImportError:raise ValueError('Install FFmpeg or use the WAV download.')
-    return ff
+from dependencies import ffmpeg_path
 def mux(src,wav,dest,duration):
     ff=ffmpeg_path()
     try:

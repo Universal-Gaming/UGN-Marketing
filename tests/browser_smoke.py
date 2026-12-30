@@ -11,6 +11,7 @@ from storyboards import Storyboards
 from test_marketing import HTML
 from test_preview3 import DID, URI, SESSION
 from test_preview7 import CFG,TOKEN
+from test_preview9 import MAST,THREAD,TOKEN as TEXT_TOKEN
 
 ROOT=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as d:
@@ -24,7 +25,7 @@ with tempfile.TemporaryDirectory() as d:
     raw=video.read_bytes();key=manager.import_video(video.name,io.BytesIO(raw),len(raw))
     th=threading.Thread(target=server.serve_forever,daemon=True);th.start()
     try:
-        with patch('marketing.fetch_page',return_value=('https://example.com/',HTML,len(HTML))), patch('social.bluesky_session',return_value=SESSION), patch('social.telegram_credentials',return_value=CFG), patch('narration.voices',return_value=['Example offline voice']), patch('publishers.bluesky_stats',return_value={'platform':'bluesky','id':URI,'url':'https://bsky.app/profile/'+DID+'/post/3abc123','counts':{'Likes':8,'Replies':None,'Reposts':2,'Quotes':0}}), sync_playwright() as pw:
+        with patch('marketing.fetch_page',return_value=('https://example.com/',HTML,len(HTML))), patch('social.bluesky_session',return_value=SESSION), patch('social.telegram_credentials',return_value=CFG), patch('social.mastodon_credentials',return_value=MAST), patch('social.threads_credentials',return_value=THREAD), patch('narration.voices',return_value=['Example offline voice']), patch('publishers.bluesky_stats',return_value={'platform':'bluesky','id':URI,'url':'https://bsky.app/profile/'+DID+'/post/3abc123','counts':{'Likes':8,'Replies':None,'Reposts':2,'Quotes':0}}), sync_playwright() as pw:
             browser=pw.chromium.launch(headless=True)
             page=browser.new_page(viewport={'width':1440,'height':900},accept_downloads=True)
             errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
@@ -82,6 +83,17 @@ with tempfile.TemporaryDirectory() as d:
             expect(page.locator('#telegramState')).to_have_text('Credentials saved')
             expect(page.locator('#telegramDestination')).to_contain_text('Example Channel')
             expect(page.locator('#telegramToken')).to_have_value('')
+            page.locator('#mastodonToken').fill(TEXT_TOKEN)
+            page.locator('#saveMastodon').click()
+            expect(page.locator('#mastodonState')).to_have_text('Credentials saved')
+            expect(page.locator('#mastodonDestination')).to_have_text('@example@mastodon.social')
+            expect(page.locator('#mastodonToken')).to_have_value('')
+            page.locator('#threadsToken').fill(TEXT_TOKEN)
+            page.locator('#saveThreads').click()
+            expect(page.locator('#threadsState')).to_have_text('Credentials saved')
+            expect(page.locator('#threadsToken')).to_have_value('')
+            page.locator('[data-tab="system"]').first.click()
+            expect(page.locator('#dependencyStatus')).to_contain_text('FFmpeg')
             page.locator('[data-tab="seo"]').first.click()
             page.locator('#seoUrl').fill('https://example.com/')
             page.locator('#runSeo').click()
@@ -160,4 +172,4 @@ with tempfile.TemporaryDirectory() as d:
             browser.close()
     finally:
         s.stop=True;s.wake.set();manager.stop=True;manager.wake.set();server.shutdown();server.server_close();th.join()
-print('Browser smoke passed: campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')
+print('Browser smoke passed: Mastodon and Threads connection, dependency status, campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')

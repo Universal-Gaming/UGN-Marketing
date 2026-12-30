@@ -217,3 +217,49 @@ def telegram_publish(config,caption,media):
     username=chat.get('username','')
     url=f'https://t.me/{username}/{mid}' if isinstance(username,str) and re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{4,31}',username) else f'https://t.me/c/{str(config["chat_id"])[4:]}/{mid}'
     return {'id':str(config['chat_id'])+':'+str(mid),'url':url,'detail':'Telegram channel post confirmed'}
+
+# Text-only integrations: direct official HTTPS endpoints, no redirects or remote media staging.
+MASTODON_HOSTS=('mastodon.social','mastodon.online','mas.to')
+THREADS_API='https://graph.threads.net/v1.0'
+def token_headers(token):
+    if not isinstance(token,str) or not re.fullmatch(r'[A-Za-z0-9_.~+/-]{20,2048}={0,2}',token):raise ValueError('Enter a valid user access token.')
+    return {'Authorization':'Bearer '+token,'Content-Type':'application/x-www-form-urlencoded'}
+
+def mastodon_credentials(host,token):
+    if host not in MASTODON_HOSTS:raise ValueError('Choose a supported Mastodon server.')
+    d,_=request('https://'+host+'/api/v1/accounts/verify_credentials',headers=token_headers(token))
+    aid=str(d.get('id',''));name=d.get('username','')
+    if not aid.isdigit() or not re.fullmatch(r'[A-Za-z0-9_]{1,64}',name):raise PublishRejected('Could not verify Mastodon account.')
+    return {'host':host,'token':token,'id':aid,'username':name}
+
+def mastodon_publish(config,caption,media):
+    if media:raise PublishRejected('Mastodon automatic posting in this preview is text only.')
+    if not 0<len(caption)<=500:raise PublishRejected('Mastodon caption must be 1–500 characters.')
+    actual=mastodon_credentials(config['host'],config['token'])
+    if actual['id']!=config['id']:raise PublishRejected('Mastodon account changed. Reconnect and review.')
+    headers=token_headers(config['token']);headers['Idempotency-Key']=secrets.token_hex(16)
+    url='https://'+config['host']
+    d,_=request(url+'/api/v1/statuses','POST',urllib.parse.urlencode({'status':caption,'visibility':'public'}).encode(),headers,publish=True)
+    sid=str(d.get('id',''))
+    if not sid.isdigit() or str((d.get('account') or {}).get('id',''))!=config['id']:raise PublishUncertain('Check Mastodon; response did not confirm the expected account.')
+    return {'id':sid,'url':url+'/@'+actual['username']+'/'+sid,'detail':'Mastodon status confirmed'}
+
+def threads_credentials(token):
+    d,_=request(THREADS_API+'/me?fields=id,username',headers=token_headers(token))
+    uid=str(d.get('id',''));name=d.get('username','')
+    if not uid.isdigit() or not re.fullmatch(r'[A-Za-z0-9_.]{1,64}',name):raise PublishRejected('Could not verify Threads account.')
+    return {'token':token,'id':uid,'username':name}
+
+def threads_publish(config,caption,media):
+    if media:raise PublishRejected('Threads automatic posting is text only. Upload local videos manually.')
+    if not 0<len(caption)<=500:raise PublishRejected('Threads caption must be 1–500 characters.')
+    actual=threads_credentials(config['token'])
+    if actual['id']!=config['id']:raise PublishRejected('Threads account changed. Reconnect and review.')
+    headers=token_headers(config['token']);base=THREADS_API+'/'+config['id']
+    d,_=request(base+'/threads','POST',urllib.parse.urlencode({'media_type':'TEXT','text':caption,'auto_publish_text':'false'}).encode(),headers)
+    cid=str(d.get('id',''))
+    if not cid.isdigit():raise PublishRejected('Threads did not create a text container.')
+    d,_=request(base+'/threads_publish','POST',urllib.parse.urlencode({'creation_id':cid}).encode(),headers,publish=True)
+    sid=str(d.get('id',''))
+    if not sid.isdigit():raise PublishUncertain('Threads did not confirm publication. Check the account before retrying.')
+    return {'id':sid,'url':'','detail':'Threads publication confirmed (post ID '+sid+')'}

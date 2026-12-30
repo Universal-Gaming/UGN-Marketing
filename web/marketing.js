@@ -2,7 +2,7 @@
 (() => {
 const by=id=>document.getElementById(id);
 const node=(tag,text='',cls='')=>{let n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
-const platforms=['discord','youtube','tiktok','instagram','facebook','x','reddit','bluesky','telegram','website','other'];
+const platforms=['discord','youtube','tiktok','instagram','facebook','x','reddit','bluesky','telegram','mastodon','threads','website','other'];
 const numbers=['impressions','clicks','engagements','conversions'];
 const columns=['date','platform','campaign',...numbers];
 const state={audits:[],links:[],metrics:[]};let currentAudit=null,loaded=false;

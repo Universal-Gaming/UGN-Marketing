@@ -16,7 +16,7 @@ async function token(){const r=await response(await fetch('/api/status'));return
 async function action(name,data){return response(await fetch('/api/social/'+name,{method:'POST',headers:{'Content-Type':'application/json','X-UGN-Token':await token()},body:JSON.stringify(data)}));}
 async function copyText(text){try{await navigator.clipboard.writeText(text);}catch(e){showError('Clipboard unavailable. Select and copy the displayed caption.');}}
 function option(label,value){const o=E('option','',label);o.value=value;return o;}
-function captionVariant(p,platform){const cap=p.caption;if(!['x','bluesky','telegram'].includes(platform))return cap;const max={x:280,bluesky:300,telegram:1024}[platform];if(Array.from(cap).length<=max)return cap;const url=state.brands[p.brand].site;if(!url||!cap.includes(url)||url.length>max-3)return Array.from(cap).slice(0,max-1).join('').trimEnd()+'…';return Array.from(cap.replace(url,'').trim()).slice(0,max-url.length-3).join('').trimEnd()+'…\n'+url;}
+function captionVariant(p,platform){const cap=p.caption;if(!['x','bluesky','telegram','mastodon','threads'].includes(platform))return cap;const max={x:280,bluesky:300,telegram:1024,mastodon:500,threads:500}[platform];if(Array.from(cap).length<=max)return cap;const url=state.brands[p.brand].site;if(!url||!cap.includes(url)||url.length>max-3)return Array.from(cap).slice(0,max-1).join('').trimEnd()+'…';return Array.from(cap.replace(url,'').trim()).slice(0,max-url.length-3).join('').trimEnd()+'…\n'+url;}
 function updateCount(){$('captionCount').textContent=$('campaignCaption').value.length+' / 1800';}
 $('campaignCaption').addEventListener('input',updateCount);
 $('copyCaption').addEventListener('click',()=>copyText($('campaignCaption').value));
@@ -180,7 +180,7 @@ function campaignCard(p){
  if(allDraft){
   controls.append(button('Edit',()=>edit(p)));
   controls.append(button('Review & schedule',()=>{
-   const auto=p.targets.filter(t=>t.mode==='auto').map(t=>state.platforms[t.platform].name+(t.platform==='telegram'?' — '+(state.telegram_destinations?.[p.brand]||'Not connected'):'')).join(', ');
+   const auto=p.targets.filter(t=>t.mode==='auto').map(t=>state.platforms[t.platform].name+(t.platform==='telegram'?' — '+(state.telegram_destinations?.[p.brand]||'Not connected'):['mastodon','threads'].includes(t.platform)?' — '+(state.text_destinations?.[p.brand]?.[t.platform]||'Not connected'):'')).join(', ');
    const q='Schedule "'+p.title+'" for '+dateLabel(p.due)+'?\n\n'+(auto?'Automatic upload: '+auto+'\nYouTube visibility: '+p.privacy+'; made for kids: '+(p.made_for_kids?'yes':'no')+'; synthetic disclosure: '+(p.synthetic?'yes':'no')+'\nOnly approved connections will receive uploads.':'Manual destinations will be marked ready; no automatic upload.')+'\n'+(p.render?'A local AI video will be queued.\n':'')+'\nCaption:\n'+p.caption;
    perform('schedule',{id:p.id,confirm:true},q);
   },'tiny positive'));
@@ -221,19 +221,21 @@ $('profileForm').addEventListener('submit',async e=>{
 });
 function renderConnections(){
  const b=$('connectionBrand').value,c=state.connections[b]||{};
+ for(const key of ['mastodon','threads']){const label=key[0].toUpperCase()+key.slice(1);$(key+'State').textContent=c[key]?'Credentials saved':'Not connected';$(key+'Destination').textContent=state.text_destinations?.[b]?.[key]||'';$('disconnect'+label).disabled=!c[key];}
  for(const [key,id] of [['discord','discordState'],['youtube','youtubeState'],['bluesky','blueskyState']]){const n=$(id);n.className='chip'+(c[key]?' ok':'');n.textContent=c[key]?'Credentials saved':'Not connected';}
  $('disconnectDiscord').disabled=!c.discord;$('disconnectYoutube').disabled=!c.youtube;$('disconnectBluesky').disabled=!c.bluesky;$('disconnectTelegram').disabled=!c.telegram;$('telegramState').textContent=c.telegram?'Credentials saved':'Not connected';$('telegramDestination').textContent=state.telegram_destinations?.[b]||'';
  const box=$('manualPlatforms');box.replaceChildren();
  for(const [key,meta] of Object.entries(state.platforms)){if(meta.auto)continue;const n=E('div','manualitem');n.append(E('strong','',meta.name),E('p','',meta.note),link('Open ↗',meta.url));box.append(n);}
 }
-$('connectionBrand').addEventListener('change',()=>{showError('','connectionError');$('discordWebhook').value='';$('blueskyHandle').value='';$('blueskyPassword').value='';$('telegramToken').value='';$('telegramChannel').value='';renderConnections();});
+$('connectionBrand').addEventListener('change',()=>{showError('','connectionError');$('discordWebhook').value='';$('blueskyHandle').value='';$('blueskyPassword').value='';$('telegramToken').value='';$('telegramChannel').value='';$('mastodonToken').value='';$('threadsToken').value='';renderConnections();});
 $('saveDiscord').addEventListener('click',async()=>{
  try{await action('discord',{brand:$('connectionBrand').value,webhook:$('discordWebhook').value.trim()});$('discordWebhook').value='';showError('','connectionError');await refresh(true);}
  catch(e){showError(e.message,'connectionError');}
 });
 $('saveBluesky').addEventListener('click',async()=>{const b=$('saveBluesky');b.disabled=true;try{await action('bluesky',{brand:$('connectionBrand').value,handle:$('blueskyHandle').value.trim(),password:$('blueskyPassword').value.trim()});$('blueskyPassword').value='';showError('','connectionError');await refresh(true);}catch(e){showError(e.message,'connectionError');}finally{b.disabled=false;}});
 $('saveTelegram').onclick=async()=>{const b=$('saveTelegram');b.disabled=true;try{await action('telegram',{brand:$('connectionBrand').value,token:$('telegramToken').value.trim(),channel:$('telegramChannel').value.trim()});$('telegramToken').value='';showError('','connectionError');await refresh(true);}catch(e){showError(e.message,'connectionError');}finally{b.disabled=false;}};
-for(const [key,id] of [['discord','disconnectDiscord'],['youtube','disconnectYoutube'],['bluesky','disconnectBluesky'],['telegram','disconnectTelegram']])$(id).addEventListener('click',async()=>{
+for(const key of ['mastodon','threads']){const label=key[0].toUpperCase()+key.slice(1);$('save'+label).onclick=async()=>{const b=$('save'+label);b.disabled=true;try{await action(key,{brand:$('connectionBrand').value,token:$(key+'Token').value.trim(),host:key==='mastodon'?$('mastodonHost').value:undefined});$(key+'Token').value='';showError('','connectionError');await refresh(true);}catch(e){showError(e.message,'connectionError');}finally{b.disabled=false;}};}
+for(const [key,id] of [['mastodon','disconnectMastodon'],['threads','disconnectThreads'],['discord','disconnectDiscord'],['youtube','disconnectYoutube'],['bluesky','disconnectBluesky'],['telegram','disconnectTelegram']])$(id).addEventListener('click',async()=>{
  if(!confirm('Remove the local '+key+' connection? Pending campaigns assigned to it will require review.'))return;
  try{await action('disconnect',{brand:$('connectionBrand').value,platform:key});await refresh(true);}
  catch(e){showError(e.message,'connectionError');}
@@ -243,7 +245,7 @@ async function refresh(force=false){
   state=await response(await fetch('/api/social/state'));
   const ps=JSON.stringify(state.brands);if(ps!==profileSignature){profileSignature=ps;fillBrands();renderProfiles();}
   if(!initialized){reset();if(Object.keys(state.brands).length)generatedCopy();else document.querySelector('[data-tab="profiles"]').click();initialized=true;}
-  const next=JSON.stringify([state.brands,state.posts,state.assets,state.connections,state.telegram_destinations]);
+  const next=JSON.stringify([state.brands,state.posts,state.assets,state.connections,state.telegram_destinations,state.text_destinations]);
   if(force||next!==signature){signature=next;refreshAssets();renderMetrics();renderWeek();renderList();renderConnections();}
   $('socialNotice').hidden=true;
  }catch(e){$('socialNotice').hidden=false;$('socialNotice').textContent='Local manager connection lost. Restart the application. '+e.message;}
