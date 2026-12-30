@@ -39,14 +39,14 @@ jobs:
       - name: Verify APK
         run: |
           mkdir -p dist
-          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk dist/UGN-Marketing-Mobile-Preview-2.2-Android.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/UGN-Marketing-Mobile-Preview-2.2-Android.apk
-          unzip -l dist/UGN-Marketing-Mobile-Preview-2.2-Android.apk | grep 'assets/index.html'
-          unzip -l dist/UGN-Marketing-Mobile-Preview-2.2-Android.apk | grep 'assets/app.js'
+          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk dist/UGN-Marketing-Mobile-Preview-2.3-Android.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/UGN-Marketing-Mobile-Preview-2.3-Android.apk
+          unzip -l dist/UGN-Marketing-Mobile-Preview-2.3-Android.apk | grep 'assets/index.html'
+          unzip -l dist/UGN-Marketing-Mobile-Preview-2.3-Android.apk | grep 'assets/app.js'
       - uses: actions/upload-artifact@v4
         with:
           name: Android-test-apk
-          path: dist/UGN-Marketing-Mobile-Preview-2.2-Android.apk
+          path: dist/UGN-Marketing-Mobile-Preview-2.3-Android.apk
   publish-android:
     if: github.ref == 'refs/heads/main'
     needs: android
@@ -63,5 +63,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           cd release
-          sha256sum *.apk > SHA256SUMS-Android-Preview-2.2.txt
-          if gh release view preview-26 --json assets --jq '[.assets[].name] | index("UGN-Marketing-Mobile-Preview-2.2-Android.apk") != null' | grep -qx true; then echo "APK already published"; else gh release upload preview-26 *.apk SHA256SUMS-Android-Preview-2.2.txt; fi
+          sha256sum *.apk > SHA256SUMS-Android-Preview-2.3.txt
+          if gh release view preview-26 --json assets --jq '[.assets[].name] | index("UGN-Marketing-Mobile-Preview-2.3-Android.apk") != null' | grep -qx true; then echo "APK already published"; else gh release upload preview-26 *.apk SHA256SUMS-Android-Preview-2.3.txt; fi
