@@ -277,6 +277,7 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/images':
             with s.lock:return self.json(200,{'jobs':[j for j in reversed(s.jobs) if j.get('kind')=='image'],'checkpoints':checkpoints(s.comfy),'engine_enabled':s.enabled})
         social=getattr(self.server,'social',None)
+        if path=='/api/command/state' and getattr(self.server,'command_center',None):return self.json(200,self.server.command_center.snapshot())
         if social and path=='/api/social/production':return self.json(200,social.production_snapshot())
         if social and path=='/api/social/creative-batches':return self.json(200,{'batches':social.creative_batches()})
         if social and path=='/api/social/state':return self.json(200,social.snapshot())
@@ -299,7 +300,7 @@ class Handler(BaseHTTPRequestHandler):
         if social and re.fullmatch(r'/creative-thumb/[0-9a-f]{32}\.png',path):return self.file(social.exports/('thumbnail-'+path.rsplit('/',1)[1]))
         if social and re.fullmatch(r'/social-media/[0-9a-f]{32}\.mp4',path):
             return self.file(social.uploads/path.rsplit('/',1)[1])
-        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js','/campaign-studio.js','/dependencies.js','/growth-lab.js','/production.js','/preview15.js','/preview16.js','/preview17.js'):
+        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js','/campaign-studio.js','/dependencies.js','/growth-lab.js','/production.js','/preview15.js','/preview16.js','/preview17.js','/preview18.js'):
             file=s.root/'web'/('index.html' if path=='/' else path[1:])
             return self.file(file)
         if re.fullmatch(r'/media/[0-9a-f]{32}\.(mp4|png)',path):
@@ -350,6 +351,14 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/dependencies/install':
                 from dependencies import start
                 return self.json(202,start(data.get('confirm')))
+            command=getattr(self.server,'command_center',None)
+            if command and self.path.startswith('/api/command/'):
+                action=self.path.rsplit('/',1)[-1]
+                methods={'observation':command.add_observation,'posting-slots':command.posting_slots,'plan':command.plan,'ab-create':command.create_ab,'ab-record':command.record_ab,'competitor':command.compare_strategy,'dashboard':command.dashboard,'calendar-preview':command.calendar_preview,'calendar-apply':command.calendar_apply,'queue-add':command.enqueue}
+                if action in methods:return self.json(200,methods[action](data))
+                if action=='observation-remove':command.remove_observation(data);return self.json(200,{'ok':True})
+                if action=='queue-manage':command.queue_manage(data);return self.json(200,{'ok':True})
+                return self.json(404,{'error':'Unknown command action.'})
             marketing=getattr(self.server,'marketing',None)
             if marketing and self.path.startswith('/api/marketing/'):
                 action=self.path.rsplit('/',1)[-1]
@@ -518,8 +527,10 @@ def serve(root,comfy,engine_enabled=True,open_browser=True):
     server.storyboards=Storyboards(manager)
     from marketing import Marketing
     server.marketing=Marketing(s.data)
+    from command18 import CommandCenter
+    server.command_center=CommandCenter(manager,server.marketing)
     threading.Thread(target=server.marketing.monitor_loop,daemon=True).start()
     url=f'http://{HOST}:{server.server_port}';print('UGN Marketing —',url,flush=True);print('Keep this window open. Ctrl+C stops the app.',flush=True)
     if open_browser: webbrowser.open(url)
     try: server.serve_forever()
-    finally: server.storyboards.stop.set();server.marketing.watch_stop.set();manager.stop=True;manager.wake.set();s.stop=True;s.wake.set();server.server_close()
+    finally: server.command_center.stop.set();server.storyboards.stop.set();server.marketing.watch_stop.set();manager.stop=True;manager.wake.set();s.stop=True;s.wake.set();server.server_close()

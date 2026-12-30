@@ -8,6 +8,7 @@ from studio import Studio,Handler,ThreadingHTTPServer
 from social import SocialManager
 from marketing import Marketing
 from storyboards import Storyboards
+from command18 import CommandCenter
 from test_marketing import HTML
 from test_preview3 import DID, URI, SESSION
 from test_preview7 import CFG,TOKEN
@@ -22,7 +23,7 @@ with tempfile.TemporaryDirectory() as d:
     root=Path(d);shutil.copytree(ROOT/'web',root/'web')
     s=Studio(root,root/'comfy',False)
     server=ThreadingHTTPServer(('127.0.0.1',0),Handler);server.studio=s
-    manager=SocialManager(s,False);server.social=manager;server.marketing=Marketing(s.data);server.storyboards=Storyboards(manager,False)
+    manager=SocialManager(s,False);server.social=manager;server.marketing=Marketing(s.data);server.storyboards=Storyboards(manager,False);server.command_center=CommandCenter(manager,server.marketing,False)
     from narration import ffmpeg_path
     video=root/'fixture.mp4'
     subprocess.run([ffmpeg_path(),'-hide_banner','-loglevel','error','-y','-f','lavfi','-i','color=c=purple:s=160x120:r=24','-t','3','-c:v','libx264','-pix_fmt','yuv420p',str(video)],check=True)
@@ -416,10 +417,59 @@ with tempfile.TemporaryDirectory() as d:
             page.locator('[data-tab="graphics"]').first.click()
             expect(page.locator('#graphicTitle')).to_have_value('New season launch')
             expect(page.locator('#kitTagline')).to_have_value('Our original community')
+            page.locator('[data-tab="commandCenter"]').first.click()
+            expect(page.locator('#cmdBrand')).to_have_value(next(iter(manager.brands)))
+            page.locator('#cmdTopic').fill('New creator event')
+            page.locator('#cmdGoal').fill('Invite creators')
+            page.locator('#cmdFacts').fill('Original community event.')
+            page.locator('#cmdCta').fill('Join today')
+            page.locator('#cmdPlan').click()
+            expect(page.locator('#cmdPlanOutput')).to_contain_text('Day 7')
+            page.once('dialog',lambda dialog:dialog.accept())
+            page.locator('#cmdDrafts').click()
+            expect(page.locator('#cmdPlanMessage')).to_contain_text('7 manual drafts created')
+            import datetime as dt
+            page.locator('#cmdObsPlatform').select_option('discord')
+            for n in (14,7):
+                page.locator('#cmdObsRef').fill('Recorded-'+str(n))
+                page.locator('#cmdObsDate').fill((dt.date.today()-dt.timedelta(days=n)).isoformat()+'T10:00')
+                page.locator('#cmdObsImp').fill('100')
+                page.locator('#cmdObsClicks').fill('10')
+                page.locator('#cmdObsSave').click()
+                expect(page.locator('#cmdObsList')).to_contain_text('Recorded-'+str(n))
+            page.locator('#cmdSlots').click()
+            expect(page.locator('#cmdSlotOutput')).to_contain_text('eligible')
+            page.locator('#cmdCalendarGroup').select_option(label='New creator event')
+            page.locator('#cmdCalendarPreview').click()
+            expect(page.locator('#cmdCalendarMessage')).to_contain_text('7 draft date proposals')
+            page.locator('#cmdCalendarConfirm').check()
+            page.locator('#cmdCalendarApply').click()
+            expect(page.locator('#cmdCalendarMessage')).to_contain_text('7 draft dates updated')
+            page.locator('#cmdABPlatform').select_option('discord')
+            page.locator('#cmdABConfirm').check()
+            page.locator('#cmdABCreate').click()
+            expect(page.locator('#cmdABMessage')).to_contain_text('Two manual A/B drafts created')
+            page.get_by_label('Variant A impressions').fill('200')
+            page.get_by_label('Variant A clicks').fill('20')
+            page.get_by_role('button',name='Save A measurements').click()
+            expect(page.locator('#cmdABMessage')).to_contain_text('Measurements updated')
+            page.locator('#cmdCompetitorNotes').fill('Observed public tutorial posts.')
+            page.locator('#cmdCompetitorRun').click()
+            expect(page.locator('#cmdCompetitorOutput')).to_contain_text('evidence-based guide')
+            page.locator('#cmdAsset').select_option(key)
+            page.locator('#cmdStage').click()
+            expect(page.locator('#cmdStaged')).to_contain_text('New creator event')
+            page.locator('#cmdQueueConfirm').check()
+            page.locator('#cmdEnqueue').click()
+            expect(page.locator('#cmdQueue')).to_contain_text('queued')
+            page.once('dialog',lambda dialog:dialog.accept())
+            page.locator('#cmdQueue').get_by_role('button',name='Cancel waiting job').click()
+            expect(page.locator('#cmdQueue')).to_contain_text('cancelled')
+            expect(page.locator('#cmdDashboard')).to_contain_text('2 observations')
             page.set_viewport_size({'width':390,'height':844})
             assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 2'), 'mobile page overflow'
             assert not errors,errors
             browser.close()
     finally:
         s.stop=True;s.wake.set();manager.stop=True;manager.wake.set();server.shutdown();server.server_close();th.join()
-print('Browser smoke passed: production script and saved edits, guarded scene images, timed SRT/WAV, real timeline render, strategy draft creation, calendar drag and persisted move, reusable campaign template, Growth Lab assistant and hashtags, public-page comparison, real bulk MP4/PNG archive, monthly report export, LinkedIn and Slack mock connections, branded thumbnail PNG and persisted kit/logo, video effects, content ideas, weekly report export, onboarding starter campaign, TikTok mock connection, branded video bookends, performance comparison report, Facebook and Instagram connections, real template campaign creation, Mastodon and Threads connection, dependency status, campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')
+print('Browser smoke passed: command center, posting evidence, calendar review, A/B, competitor strategy, queue and dashboard; production script and saved edits, guarded scene images, timed SRT/WAV, real timeline render, strategy draft creation, calendar drag and persisted move, reusable campaign template, Growth Lab assistant and hashtags, public-page comparison, real bulk MP4/PNG archive, monthly report export, LinkedIn and Slack mock connections, branded thumbnail PNG and persisted kit/logo, video effects, content ideas, weekly report export, onboarding starter campaign, TikTok mock connection, branded video bookends, performance comparison report, Facebook and Instagram connections, real template campaign creation, Mastodon and Threads connection, dependency status, campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')

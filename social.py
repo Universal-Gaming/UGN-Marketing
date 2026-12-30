@@ -313,7 +313,7 @@ class SocialManager:
             return self.save_production('video_reviews',dict(result,asset=data['asset']))
         finally:self.montage_lock.release();self.ai_lock.release()
 
-    def campaign_package(self,data,kit,create=False):
+    def campaign_package(self,data,kit,create=False,queue_id=None):
         from campaign17 import values,destination_copy,make_drafts
         from creative16 import voice_values
         from production import make_script
@@ -361,7 +361,7 @@ class SocialManager:
                             drafts=make_drafts(vals,brand,profile,copies,variants,self.brands)
                             if len(self.posts)+len(drafts)>5000:raise ValueError('Draft history limit reached.')
                             for p in drafts:p['synthetic']=synthetic
-                    manifest={'topic':vals['topic'],'analysis':analysis,'reframe':vals['reframe'],'platforms':copies,'variants':variants,'thumbnails':thumbs,'draft_count':len(drafts),'group':drafts[0]['group_id'] if drafts else None}
+                    manifest={'queue_id':queue_id,'topic':vals['topic'],'analysis':analysis,'reframe':vals['reframe'],'platforms':copies,'variants':variants,'thumbnails':thumbs,'draft_count':len(drafts),'group':drafts[0]['group_id'] if drafts else None}
                     z.writestr('manifest.json',json.dumps(manifest,ensure_ascii=False,indent=2))
                     for platform,p in copies.items():z.writestr('captions/'+platform+'.txt','\n\n---\n\n'.join(v['title']+'\n'+v['caption'] for v in p['variants']))
                 tmp.replace(archive)

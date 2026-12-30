@@ -1,4 +1,5 @@
-# Preview 17 verification
+# Preview 18 verification
+Preview 18 adds posting observation deduplication and community isolation, controlled manual A/B comparison, actual campaign package queue and recovery, signed calendar reviews, competitor evidence and assistant plans. Browser coverage exercises these controls with a waiting queue; live social publishing and local AI inference are not performed.
 Preview 17 adds real smart-cropped MP4s and thumbnails, frame heuristics, mocked local vision request, multi-destination ZIP and atomic draft production, optimization evidence checks, and browser smoke coverage. Local vision inference requires an installed compatible Ollama vision model and user hardware; CI exercises the API contract without running the model.
 
 Preview 16 adds 90-day campaigns, per-brand voice isolation, shot planning and mocked sequential image/VACE orchestration, real audio-preserving highlight and subtitle renders, SRT validation and browser controls. GPU inference itself requires user hardware and model files; CI validates orchestration, not visual quality.
