@@ -361,3 +361,16 @@ def campaign_performance(rows,campaign,start,end):
     platforms=[row(k,[r for r in current if r['platform']==k],[r for r in previous if r['platform']==k]) for k in sorted({r['platform'] for r in current+previous})]
     daily=[{'date':(first+dt.timedelta(days=i)).isoformat(),'measurement':measure([r for r in current if r['date']==(first+dt.timedelta(days=i)).isoformat()])} for i in range(days)]
     return {'campaign':campaign,'start':first.isoformat(),'end':last.isoformat(),'previous_start':previous_first.isoformat(),'previous_end':previous_last.isoformat(),'period_days':days,'overall':row('all',current,previous),'platforms':platforms,'daily':daily}
+
+def advanced_dashboard(rows,campaign,start,end,platform=''):
+    from social import PLATFORMS
+    if not isinstance(platform,str) or (platform and platform not in PLATFORMS):raise ValueError('Choose a valid platform.')
+    selected=[r for r in rows if not platform or r['platform']==platform]
+    result=campaign_performance(selected,campaign,start,end)
+    rr=[r for r in selected if result['start']<=r['date']<=result['end'] and (not campaign or r['campaign']==campaign)]
+    groups={}
+    for r in rr:groups.setdefault(r['campaign'],[]).append(r)
+    result['campaigns']=sorted([{'campaign':k,'rows':len(v),'days':len({r['date'] for r in v}),'totals':summary(v)} for k,v in groups.items()],key=lambda x:x['totals']['impressions'],reverse=True)[:30]
+    result['coverage_percent']=round(100*result['overall']['current']['days']/result['period_days'],1)
+    result['platform']=platform
+    return result

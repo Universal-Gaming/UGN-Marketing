@@ -36,7 +36,7 @@ def make_script(profile,topic,facts,cta,model=''):
         return dict(script_values(result),mode='local AI')
     return dict(script_values({'title':topic,'scenes':scenes}),mode='offline template')
 
-def strategy(profile,brand,goal,facts,cta,topic,campaign,rows,platforms,model=''):
+def strategy(profile,brand,goal,facts,cta,topic,campaign,rows,platforms,model='',days=7):
     from growth_lab import assistant
     from social import PLATFORMS
     goal=text(goal,120,'a marketing goal');facts=text(facts,600,'verified community facts');topic=text(topic,80,'a campaign topic');cta=text(cta,100,'a call to action')
@@ -44,8 +44,9 @@ def strategy(profile,brand,goal,facts,cta,topic,campaign,rows,platforms,model=''
     if not isinstance(campaign,str) or len(campaign)>100:raise ValueError('Choose a measured campaign.')
     advice=assistant(profile,goal,campaign,rows,model)
     from campaigns import ANGLES
-    steps=ANGLES[:7]
-    return {'brand':brand,'topic':topic,'goal':goal,'facts':facts,'cta':cta,'platforms':platforms,'days':7,'advice':advice,'plan':[{'day':i+1,'focus':step,'platforms':platforms} for i,step in enumerate(steps)],'measurement':'Track recorded impressions, clicks and conversions with a consistent baseline. No numerical targets are inferred.'}
+    if type(days)!=int or days not in (7,30):raise ValueError('Choose 7 or 30 days.')
+    steps=ANGLES[:days]
+    return {'brand':brand,'topic':topic,'goal':goal,'facts':facts,'cta':cta,'platforms':platforms,'days':days,'advice':advice,'plan':[{'day':i+1,'focus':step,'platforms':platforms} for i,step in enumerate(steps)],'measurement':'Track recorded impressions, clicks and conversions with a consistent baseline. No numerical targets are inferred.'}
 
 def timed_voice(scenes,voice,rate,folder):
     """Synthesize each segment and calculate cues using the exact sample count."""

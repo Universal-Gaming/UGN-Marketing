@@ -2,20 +2,20 @@
 import math,time,uuid
 from collections import Counter
 
-ANGLES=('Announcement','Feature spotlight','Behind the scenes','Helpful tip','Community question','Invitation','Weekly recap','Creator spotlight','Getting started','What to explore','Community highlight','Next steps','Reminder','Final recap')
+ANGLES=('Announcement','Feature spotlight','Behind the scenes','Helpful tip','Community question','Invitation','Weekly recap','Creator spotlight','Getting started','What to explore','Community highlight','Next steps','Reminder','Final recap','Audience FAQ','Feature walkthrough','Community challenge','Creator tips','Member appreciation','Practical example','Progress update','Discussion starter','Resource spotlight','Newcomer welcome','Project discovery','Community values','Share your feedback','Next week preview','Action checklist','Monthly recap')
 def brief_drafts(data,brands,platforms,validate):
     brand=data.get('brand');topic=data.get('topic','');goal=data.get('goal','');facts=data.get('facts','');cta=data.get('cta','')
     for value,limit,required in ((topic,80,True),(goal,120,True),(facts,600,True),(cta,100,False)):
         if not isinstance(value,str) or len(value)>limit or (required and not value.strip()):raise ValueError('Enter a topic, goal and verified facts within the field limits.')
     if brand not in brands:raise ValueError('Select a community.')
     b=brands[brand];days=data.get('days');start=data.get('start');targets=data.get('platforms')
-    if type(days)!=int or not 3<=days<=14:raise ValueError('Choose 3–14 campaign drafts.')
+    if type(days)!=int or not 3<=days<=30:raise ValueError('Choose 3–30 campaign drafts.')
     if type(start) not in (int,float) or not math.isfinite(start) or start<time.time()-60 or start+days*86400>=4102444800:raise ValueError('Choose a future campaign start.')
     if not isinstance(targets,list) or not targets or any(not isinstance(p,str) or p not in platforms for p in targets) or len(set(targets))!=len(targets):raise ValueError('Select distinct publishing destinations.')
     group=uuid.uuid4().hex
     result=[]
     for index,angle in enumerate(ANGLES[:days]):
-        opening=[f'Introducing {topic.strip()}.',f'Explore {topic.strip()}.',f'A closer look at {topic.strip()}.',f'Here is something to know about {topic.strip()}.',f'What interests you most about {topic.strip()}?',f'You are invited to discover {topic.strip()}.',f'Catch up on {topic.strip()}.',f'Get to know {topic.strip()}.',f'Getting started with {topic.strip()}.',f'What will you explore in {topic.strip()}?',f'Community focus: {topic.strip()}.',f'Take the next step with {topic.strip()}.',f'A reminder about {topic.strip()}.',f'Wrapping up our focus on {topic.strip()}.'][index]
+        opening=[f'Introducing {topic.strip()}.',f'Explore {topic.strip()}.',f'A closer look at {topic.strip()}.',f'Here is something to know about {topic.strip()}.',f'What interests you most about {topic.strip()}?',f'You are invited to discover {topic.strip()}.',f'Catch up on {topic.strip()}.',f'Get to know {topic.strip()}.',f'Getting started with {topic.strip()}.',f'What will you explore in {topic.strip()}?',f'Community focus: {topic.strip()}.',f'Take the next step with {topic.strip()}.',f'A reminder about {topic.strip()}.',f'Wrapping up our focus on {topic.strip()}.'][index] if index<14 else f'{angle}: {topic.strip()}.'
         caption='\n\n'.join(x for x in (opening,facts.strip(),cta.strip(),b['site'],b['community'],b['tags']) if x)
         prompt=(b['prompt']+'\nCampaign topic: '+topic.strip()+'. Visual angle: '+angle+'. Use original imagery, no text or logos.')[:4000]
         vals=validate({'brand':brand,'title':(angle+' · '+topic.strip())[:100],'caption':caption[:1800],'prompt':prompt,'due':start+index*86400,'targets':[{'platform':p,'mode':'manual'} for p in targets]},brands)

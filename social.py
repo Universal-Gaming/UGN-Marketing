@@ -80,7 +80,7 @@ class SocialManager:
         for p in (self.uploads,self.exports,self.private,self.narrations):p.mkdir(exist_ok=True)
         self.lock=threading.RLock();self.montage_lock=threading.Lock();self.review_key=secrets.token_bytes(32);self.ai_lock=threading.Lock();self.wake=threading.Event();self.stop=False
         saved=json.loads(self.db.read_text(encoding='utf-8')) if self.db.exists() else {'posts':[],'assets':[]}
-        self.posts=saved['posts'];self.assets=saved['assets'];self.production=saved.get('production',{'scripts':[],'timelines':[],'strategies':[]});self.brands=load_profiles(self.data);self.production.setdefault('voiceovers',[])
+        self.posts=saved['posts'];self.assets=saved['assets'];self.production=saved.get('production',{'scripts':[],'timelines':[],'strategies':[]});self.brands=load_profiles(self.data);self.production.setdefault('voiceovers',[]);self.production.setdefault('auto_videos',[]);self.production.setdefault('transcripts',[])
         for p in self.posts:
             for t in p['targets']:
                 if t['status']=='sending':t.update(status='needs_review',detail='Interrupted during upload. Check the destination before retrying.')
@@ -278,6 +278,81 @@ class SocialManager:
             return result
         except (OSError,subprocess.SubprocessError):raise ValueError('Local voiceover render failed. Check Windows speech and FFmpeg.') from None
         finally:self.montage_lock.release()
+
+    def auto_produce(self,data):
+        from production import make_script
+        from promo_auto import render
+        if data.get('confirm') is not True:raise ValueError('Confirm local video production.')
+        with self.lock:profile=dict(self.brands[data.get('brand')])
+        model=data.get('model','')
+        if model and data.get('local_only_confirm') is not True:raise ValueError('Confirm Ollama cloud features are disabled.')
+        if not self.ai_lock.acquire(blocking=False):raise ValueError('Another local writing task is running.')
+        try:script=make_script(profile,data.get('topic'),data.get('facts'),data.get('cta'),model)
+        finally:self.ai_lock.release()
+        if not self.montage_lock.acquire(blocking=False):raise ValueError('Another media edit is running.')
+        nid=new_id();dest=self.uploads/(nid+'.mp4');subsfile=self.narrations/(nid+'.srt');voicefile=self.narrations/(nid+'.wav')
+        try:
+            with tempfile.TemporaryDirectory(dir=self.uploads) as tmp:
+                out,wav,subs,cues,duration=render(script,data,tmp)
+                if not out.is_file() or not 0<out.stat().st_size<=MAX_VIDEO:raise ValueError('Automatic video exceeds 100 MiB or is empty.')
+                out.replace(dest);subs.replace(subsfile)
+                if wav:wav.replace(voicefile)
+            result={'asset':'u:'+nid,'srt':'/narration/'+nid+'.srt','wav':'/narration/'+nid+'.wav' if wav else None,'cues':cues,'duration':duration,'script':script,'title':script['title']}
+            entry={'id':nid,'name':script['title']+' automatic promo','size':dest.stat().st_size,'created':time.time(),'synthetic':bool(wav),'type':'Automatic promo MP4'}
+            with self.lock:
+                old=self.production['auto_videos'];self.assets.append(entry)
+                try:self.save_production('auto_videos',result)
+                except Exception:self.assets.remove(entry);self.production['auto_videos']=old;raise
+            return result
+        except Exception:
+            for f in (dest,subsfile,voicefile):f.unlink(missing_ok=True)
+            raise
+        finally:self.montage_lock.release()
+
+    def transcribe_video(self,data):
+        from speech_to_text import transcribe
+        if data.get('confirm') is not True:raise ValueError('Confirm local speech recognition.')
+        with self.lock:src=self.asset_path(data.get('asset'))
+        if not src or src.stat().st_size>MAX_VIDEO:raise ValueError('Choose an available MP4 under 100 MiB.')
+        if not self.montage_lock.acquire(blocking=False):raise ValueError('Another media edit is running.')
+        nid=new_id();dest=self.narrations/(nid+'.srt')
+        try:
+            with tempfile.TemporaryDirectory(dir=self.narrations) as tmp:
+                path,raw=transcribe(src,tmp,self.studio.root);path.replace(dest)
+            return self.save_production('transcripts',{'asset':data['asset'],'srt':'/narration/'+nid+'.srt','text':raw})
+        except Exception:dest.unlink(missing_ok=True);raise
+        finally:self.montage_lock.release()
+
+    def resize_all(self,data):
+        from promo_auto import resize_batch
+        if data.get('confirm') is not True:raise ValueError('Confirm local multi-format rendering.')
+        asset=data.get('asset')
+        with self.lock:
+            src=self.asset_path(asset)
+            synthetic=bool(src and (asset.startswith('g:') or any(a.get('synthetic') for a in self.assets if 'u:'+a['id']==asset)))
+        if not src or src.stat().st_size>MAX_VIDEO:raise ValueError('Choose an available MP4 under 100 MiB.')
+        if not self.montage_lock.acquire(blocking=False):raise ValueError('Another media edit is running.')
+        bid=new_id();archive=self.exports/('creative-'+bid+'.zip');tmp=archive.with_suffix('.part');installed=[];entries=[]
+        try:
+            with tempfile.TemporaryDirectory(dir=self.uploads) as work:
+                rendered=resize_batch(src,work);variants={}
+                with zipfile.ZipFile(tmp,'w',zipfile.ZIP_STORED) as z:
+                    for aspect,path in rendered.items():
+                        nid=new_id();dest=self.uploads/(nid+'.mp4')
+                        z.write(path,aspect+'.mp4');path.replace(dest);installed.append(dest)
+                        entries.append({'id':nid,'name':aspect.title()+' resized video','size':dest.stat().st_size,'created':time.time(),'synthetic':synthetic,'type':'Resized MP4'})
+                        variants[aspect]='u:'+nid
+                    z.writestr('manifest.json',json.dumps({'source':asset,'variants':variants},indent=2))
+                tmp.replace(archive)
+                with self.lock:
+                    self.assets.extend(entries)
+                    try:self.save()
+                    except Exception:self.assets=[a for a in self.assets if a not in entries];raise
+            return {'url':'/creative-batch/'+bid+'.zip','variants':variants}
+        except Exception:
+            for f in installed:f.unlink(missing_ok=True)
+            archive.unlink(missing_ok=True);raise
+        finally:tmp.unlink(missing_ok=True);self.montage_lock.release()
 
     def creative_batches(self):
         result=[]
@@ -540,7 +615,8 @@ class SocialManager:
             try:
                 from writing import local_campaign
                 brief={k:data[k] for k in ('topic','goal','facts','cta') if k in data}
-                generated=local_campaign(profile[data['brand']],brief,ANGLES[:len(created)],model)
+                generated=[]
+                for offset in range(0,len(created),7):generated.extend(local_campaign(profile[data['brand']],brief,ANGLES[offset:min(offset+7,len(created))],model))
                 for p,g in zip(created,generated):
                     # Keep the user-approved CTA and official URLs even if the model omits them.
                     suffix='\n\n'.join(x for x in (data.get('cta',''),profile[data['brand']]['site'],profile[data['brand']]['community'],profile[data['brand']]['tags']) if x)

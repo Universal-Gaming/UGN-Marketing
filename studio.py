@@ -264,6 +264,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(200,status())
         if path=='/api/status': return self.json(200,s.status())
         marketing=getattr(self.server,'marketing',None)
+        if path=='/api/models/setup':
+            from model_setup import status
+            return self.json(200,status(s.root))
         if marketing and path=='/api/marketing/state':return self.json(200,marketing.snapshot())
         if marketing and path=='/api/marketing/recommendations':
             from marketing import recommendations
@@ -295,7 +298,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:return self.json(400,{'error':str(e)})
         if social and re.fullmatch(r'/social-media/[0-9a-f]{32}\.mp4',path):
             return self.file(social.uploads/path.rsplit('/',1)[1])
-        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js','/campaign-studio.js','/dependencies.js','/growth-lab.js','/production.js'):
+        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js','/campaign-studio.js','/dependencies.js','/growth-lab.js','/production.js','/preview15.js'):
             file=s.root/'web'/('index.html' if path=='/' else path[1:])
             return self.file(file)
         if re.fullmatch(r'/media/[0-9a-f]{32}\.(mp4|png)',path):
@@ -340,6 +343,9 @@ class Handler(BaseHTTPRequestHandler):
             length=int(self.headers.get('Content-Length','0'))
             if not 0<length<=MAX_BODY: raise ValueError('Invalid request size.')
             data=json.loads(self.rfile.read(length))
+            if self.path=='/api/models/setup':
+                from model_setup import start
+                return self.json(202,start(data.get('model'),data.get('confirm'),s.root))
             if self.path=='/api/dependencies/install':
                 from dependencies import start
                 return self.json(202,start(data.get('confirm')))
@@ -381,6 +387,9 @@ class Handler(BaseHTTPRequestHandler):
                     if model and data.get('local_only_confirm') is not True:raise ValueError('Confirm Ollama cloud features are disabled.')
                     if not isinstance(model,str):raise ValueError('Invalid model.')
                     return self.json(200,content_ideas(profile,marketing.snapshot()['metrics'],data.get('campaign',''),data.get('goal',''),model))
+                if action=='advanced-dashboard':
+                    from marketing import advanced_dashboard
+                    return self.json(200,advanced_dashboard(marketing.snapshot()['metrics'],data.get('campaign',''),data.get('start'),data.get('end'),data.get('platform','')))
                 if action=='performance':
                     from marketing import campaign_performance
                     return self.json(200,campaign_performance(marketing.snapshot()['metrics'],data.get('campaign',''),data.get('start'),data.get('end')))
@@ -404,6 +413,9 @@ class Handler(BaseHTTPRequestHandler):
             if social and self.path.startswith('/api/social/'):
 
                 action=self.path.rsplit('/',1)[-1]
+                if action=='auto-produce':return self.json(201,social.auto_produce(data))
+                if action=='transcribe':return self.json(201,social.transcribe_video(data))
+                if action=='resize-all':return self.json(201,social.resize_all(data))
                 if action=='move-draft':return self.json(200,social.move_draft(data))
                 if action=='script-save':
                     from production import script_values
@@ -418,7 +430,7 @@ class Handler(BaseHTTPRequestHandler):
                         if action=='script-write':result=make_script(profile,data.get('topic'),data.get('facts'),data.get('cta'),model);kind='scripts'
                         else:
                             marketing=getattr(self.server,'marketing',None)
-                            result=strategy(profile,data.get('brand'),data.get('goal'),data.get('facts'),data.get('cta'),data.get('topic'),data.get('campaign',''),marketing.snapshot()['metrics'] if marketing else [],data.get('platforms'),model);kind='strategies'
+                            result=strategy(profile,data.get('brand'),data.get('goal'),data.get('facts'),data.get('cta'),data.get('topic'),data.get('campaign',''),marketing.snapshot()['metrics'] if marketing else [],data.get('platforms'),model,data.get('days',7));kind='strategies'
                     finally:social.ai_lock.release()
                     return self.json(201,social.save_production(kind,result))
                 if action=='strategy-create':return self.json(201,{'posts':social.strategy_create(data)})

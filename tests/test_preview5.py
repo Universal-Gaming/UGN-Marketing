@@ -25,7 +25,7 @@ class Preview5Tests(unittest.TestCase):
         self.assertEqual(p[1]['due']-p[0]['due'],86400)
         self.assertIn('Original community event.',p[0]['caption'])
         self.assertEqual(len(SocialManager(self.s,False).posts),7)
-        with self.assertRaises(ValueError):self.brief(days=15)
+        with self.assertRaises(ValueError):self.brief(days=31)
         with self.assertRaises(ValueError):self.brief(platforms=['discord','discord'])
         self.assertEqual(len(self.m.posts),7)
     def test_report_matches_receipt_only_and_latest(self):

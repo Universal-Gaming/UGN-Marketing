@@ -15,3 +15,9 @@ No permission is implied to reproduce third-party trademarks, copyrighted visual
 ## Social manager integration
 
 The social manager uses Python's standard HTTP/TLS implementation to communicate with official Discord webhooks and YouTube's authenticated upload API. Those services remain subject to their own developer terms, quotas, and user consent requirements. UGN Studios does not own or redistribute these services and is not endorsed by their providers. No social credentials or third-party SDK binaries are included in the ZIP.
+
+## Preview 15 optional model downloads
+- whisper.cpp (MIT): https://github.com/ggml-org/whisper.cpp — Windows CPU runtime and base.en weights (OpenAI Whisper MIT: https://github.com/openai/whisper).
+- Stable Diffusion 1.5 checkpoint (CreativeML Open RAIL-M): https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5 — review model use restrictions.
+- Qwen2.5 3B via local Ollama: https://ollama.com/library/qwen2.5:3b — review Qwen model license before installation.
+Download approval is required; separate model storage remains under the selected portable installation (Ollama manages its own local files).
