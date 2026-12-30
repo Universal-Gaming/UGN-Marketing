@@ -9,6 +9,7 @@ from social import SocialManager
 from marketing import Marketing
 from storyboards import Storyboards
 from command18 import CommandCenter
+from automation19 import Automation
 from test_marketing import HTML
 from test_preview3 import DID, URI, SESSION
 from test_preview7 import CFG,TOKEN
@@ -23,7 +24,7 @@ with tempfile.TemporaryDirectory() as d:
     root=Path(d);shutil.copytree(ROOT/'web',root/'web')
     s=Studio(root,root/'comfy',False)
     server=ThreadingHTTPServer(('127.0.0.1',0),Handler);server.studio=s
-    manager=SocialManager(s,False);server.social=manager;server.marketing=Marketing(s.data);server.storyboards=Storyboards(manager,False);server.command_center=CommandCenter(manager,server.marketing,False)
+    manager=SocialManager(s,False);server.social=manager;server.marketing=Marketing(s.data);server.storyboards=Storyboards(manager,False);server.command_center=CommandCenter(manager,server.marketing,False);server.automation=Automation(manager,server.marketing,False)
     from narration import ffmpeg_path
     video=root/'fixture.mp4'
     subprocess.run([ffmpeg_path(),'-hide_banner','-loglevel','error','-y','-f','lavfi','-i','color=c=purple:s=160x120:r=24','-t','3','-c:v','libx264','-pix_fmt','yuv420p',str(video)],check=True)
@@ -466,10 +467,74 @@ with tempfile.TemporaryDirectory() as d:
             page.locator('#cmdQueue').get_by_role('button',name='Cancel waiting job').click()
             expect(page.locator('#cmdQueue')).to_contain_text('cancelled')
             expect(page.locator('#cmdDashboard')).to_contain_text('2 observations')
+            # Simulate an already-published original local post; no live upload.
+            import time
+            from social import validate
+            brand=next(iter(manager.brands))
+            source=dict(validate({'brand':brand,'title':'Original creator guide','caption':'Original guide text','prompt':'','due':time.time()-20*86400,'targets':[{'platform':'discord','mode':'manual'}]},manager.brands),id='e'*32,created=time.time()-20*86400,updated=time.time())
+            source['targets'][0]['status']='published_manual'
+            with manager.lock:manager.posts.append(source);manager.save()
+            server.command_center.add_observation({'brand':brand,'platform':'discord','reference':source['id'],'campaign':'Guide','published':(dt.date.today()-dt.timedelta(days=20)).isoformat()+'T10:00','zone':'UTC','impressions':300,'clicks':60})
+            page.locator('[data-tab="automationStudio"]').first.click()
+            expect(page.locator('#wfBrand')).to_have_value(brand)
+            page.locator('#wfReport').click()
+            expect(page.locator('#wfReports')).to_contain_text('weekly')
+            with page.expect_download() as result:page.locator('#wfReports').get_by_role('button',name='Export JSON').first.click()
+            assert result.value.suggested_filename.startswith('ugn-weekly-')
+            page.locator('#wfSegmentName').fill('Creator guides')
+            page.locator('#wfNeed').fill('Helpful original tutorials')
+            page.locator('#wfSegmentPlatform').select_option('discord')
+            page.locator('#wfSegmentCampaign').fill('Guide')
+            page.locator('#wfSegmentSave').click()
+            expect(page.locator('#wfSegments')).to_contain_text('Creator guides')
+            page.locator('#wfSegmentView').click()
+            expect(page.locator('#wfSegments')).to_contain_text('300 impressions')
+            page.locator('#wfRecycle').click()
+            expect(page.locator('#wfRecycleResults')).to_contain_text('Original creator guide')
+            page.locator('#wfRecycleResults textarea').fill('Updated creator guide text')
+            page.once('dialog',lambda dialog:dialog.accept())
+            page.locator('#wfRecycleResults').get_by_role('button',name='Create revised manual draft').click()
+            expect(page.locator('#wfMessage')).to_contain_text('Revised manual draft created')
+            page.locator('#wfCaption').fill('Example Gaming Join today')
+            page.locator('#wfCheck').click()
+            expect(page.locator('#wfChecks')).to_contain_text('Brand name · pass')
+            page.locator('#wfAssetName').fill('Background asset')
+            page.locator('#wfTags').fill('launch')
+            page.locator('#wfImage').set_input_files(str(logo))
+            page.locator('#wfImageAdd').click()
+            expect(page.locator('#wfAssets')).to_contain_text('Background asset')
+            page.locator('#wfTopic').fill('Creator launch')
+            page.locator('#wfFacts').fill('Original community event')
+            page.locator('#wfCta').fill('Join today')
+            page.locator('#wfAdPlatform').select_option('discord')
+            page.locator('#wfAspect').select_option('wide')
+            page.locator('#wfBackground').select_option(label='Background asset')
+            page.locator('#wfAdConfirm').check()
+            page.locator('#wfAd').click()
+            expect(page.locator('#wfAdResults img')).to_have_count(3,timeout=60000)
+            with page.expect_download() as result:page.locator('#wfAdResults').get_by_role('link',name='Download').first.click()
+            with Image.open(result.value.path()) as im:assert im.size==(1200,628)
+            page.locator('#wfSearch').fill('Background')
+            expect(page.locator('#wfAssets .marketing-entry')).to_have_count(1)
+            page.locator('#wfGoal').fill('Review community performance')
+            page.locator('#wfRecommend').click()
+            expect(page.locator('#wfSteps')).to_contain_text('Performance report')
+            page.locator('#wfName').fill('Weekly review')
+            page.locator('#wfFrequency').select_option('weekly')
+            page.locator('#wfApproveSchedule').check()
+            page.locator('#wfSave').click()
+            expect(page.locator('#wfSaved')).to_contain_text('Weekly review')
+            page.once('dialog',lambda dialog:dialog.accept())
+            page.locator('#wfSaved').get_by_role('button',name='Run now').click()
+            expect(page.locator('#wfRuns')).to_contain_text('Weekly review · complete')
+            page.reload()
+            page.locator('[data-tab="automationStudio"]').first.click()
+            expect(page.locator('#wfSaved')).to_contain_text('Weekly review')
+            expect(page.locator('#wfAssets')).to_contain_text('Background asset')
             page.set_viewport_size({'width':390,'height':844})
             assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 2'), 'mobile page overflow'
             assert not errors,errors
             browser.close()
     finally:
         s.stop=True;s.wake.set();manager.stop=True;manager.wake.set();server.shutdown();server.server_close();th.join()
-print('Browser smoke passed: command center, posting evidence, calendar review, A/B, competitor strategy, queue and dashboard; production script and saved edits, guarded scene images, timed SRT/WAV, real timeline render, strategy draft creation, calendar drag and persisted move, reusable campaign template, Growth Lab assistant and hashtags, public-page comparison, real bulk MP4/PNG archive, monthly report export, LinkedIn and Slack mock connections, branded thumbnail PNG and persisted kit/logo, video effects, content ideas, weekly report export, onboarding starter campaign, TikTok mock connection, branded video bookends, performance comparison report, Facebook and Instagram connections, real template campaign creation, Mastodon and Threads connection, dependency status, campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')
+print('Browser smoke passed: workflows, reports, segments, recycling, brand checks, real ad PNGs, asset library, workflow persistence; command center, posting evidence, calendar review, A/B, competitor strategy, queue and dashboard; production script and saved edits, guarded scene images, timed SRT/WAV, real timeline render, strategy draft creation, calendar drag and persisted move, reusable campaign template, Growth Lab assistant and hashtags, public-page comparison, real bulk MP4/PNG archive, monthly report export, LinkedIn and Slack mock connections, branded thumbnail PNG and persisted kit/logo, video effects, content ideas, weekly report export, onboarding starter campaign, TikTok mock connection, branded video bookends, performance comparison report, Facebook and Instagram connections, real template campaign creation, Mastodon and Threads connection, dependency status, campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')

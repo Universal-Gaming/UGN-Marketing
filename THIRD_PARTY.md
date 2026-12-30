@@ -6,7 +6,7 @@ This archive contains UGN Studios application source and workflow definitions. I
 - **ComfyUI** — Comfy Org and contributors; GPL-3.0, see https://github.com/Comfy-Org/ComfyUI/blob/master/LICENSE . Separate local subprocess, communicates via its public local HTTP API. Pinned to v0.50.0.
 - **ComfyUI workflow examples** — https://comfyanonymous.github.io/ComfyUI_examples/wan/ . The application constructs API graphs using supported built-in nodes.
 - **PyTorch** — BSD-style license, source https://github.com/pytorch/pytorch . CUDA wheel distribution may include NVIDIA components with their own terms; use on the workstation per upstream terms.
-- **Pillow** — HPND license; https://github.com/python-pillow/Pillow .
+- **Pillow** — HPND license; bundled portable Windows wheel and its included notices in Preview 19; https://github.com/python-pillow/Pillow .
 - **websocket-client** — Apache-2.0; https://github.com/websocket-client/websocket-client .
 - **imageio-ffmpeg / FFmpeg** — imageio-ffmpeg wrapper BSD-2-Clause; https://github.com/imageio/imageio-ffmpeg . FFmpeg binaries depend on their build configuration (LGPL/GPL and codec components); https://ffmpeg.org/legal.html . Install retains upstream license terms. System FFmpeg is used when available.
 

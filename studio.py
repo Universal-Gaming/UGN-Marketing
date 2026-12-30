@@ -277,6 +277,14 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/images':
             with s.lock:return self.json(200,{'jobs':[j for j in reversed(s.jobs) if j.get('kind')=='image'],'checkpoints':checkpoints(s.comfy),'engine_enabled':s.enabled})
         social=getattr(self.server,'social',None)
+        automation=getattr(self.server,'automation',None)
+        if automation and path=='/api/workflow/state':return self.json(200,automation.snapshot())
+        if automation and re.fullmatch(r'/workflow-asset/[0-9a-f]{32}\.(png|mp4)',path):
+            try:
+                file=automation.asset_path(path.rsplit('/',1)[1].split('.')[0])
+                if file and file.suffix==Path(path).suffix:return self.file(file)
+            except ValueError:pass
+            return self.json(404,{'error':'Library asset unavailable.'})
         if path=='/api/command/state' and getattr(self.server,'command_center',None):return self.json(200,self.server.command_center.snapshot())
         if social and path=='/api/social/production':return self.json(200,social.production_snapshot())
         if social and path=='/api/social/creative-batches':return self.json(200,{'batches':social.creative_batches()})
@@ -300,7 +308,7 @@ class Handler(BaseHTTPRequestHandler):
         if social and re.fullmatch(r'/creative-thumb/[0-9a-f]{32}\.png',path):return self.file(social.exports/('thumbnail-'+path.rsplit('/',1)[1]))
         if social and re.fullmatch(r'/social-media/[0-9a-f]{32}\.mp4',path):
             return self.file(social.uploads/path.rsplit('/',1)[1])
-        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js','/campaign-studio.js','/dependencies.js','/growth-lab.js','/production.js','/preview15.js','/preview16.js','/preview17.js','/preview18.js'):
+        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css','/image-lab.js','/campaign-studio.js','/dependencies.js','/growth-lab.js','/production.js','/preview15.js','/preview16.js','/preview17.js','/preview18.js','/preview19.js'):
             file=s.root/'web'/('index.html' if path=='/' else path[1:])
             return self.file(file)
         if re.fullmatch(r'/media/[0-9a-f]{32}\.(mp4|png)',path):
@@ -351,6 +359,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/dependencies/install':
                 from dependencies import start
                 return self.json(202,start(data.get('confirm')))
+            automation=getattr(self.server,'automation',None)
+            if automation and self.path.startswith('/api/workflow/'):
+                action=self.path.rsplit('/',1)[-1]
+                methods={'recommend':automation.recommend,'report':automation.report,'segment-save':automation.segment_save,'segments':automation.segment_view,'brand-check':automation.check,'recycle':automation.recycle,'recycle-create':automation.recycle_create,'asset-add':automation.asset_add,'ad':automation.ad,'save':automation.save_workflow,'run':automation.run_workflow,'remove':automation.remove}
+                if action in methods:return self.json(200,methods[action](data))
+                return self.json(404,{'error':'Unknown workflow action.'})
             command=getattr(self.server,'command_center',None)
             if command and self.path.startswith('/api/command/'):
                 action=self.path.rsplit('/',1)[-1]
@@ -529,8 +543,10 @@ def serve(root,comfy,engine_enabled=True,open_browser=True):
     server.marketing=Marketing(s.data)
     from command18 import CommandCenter
     server.command_center=CommandCenter(manager,server.marketing)
+    from automation19 import Automation
+    server.automation=Automation(manager,server.marketing)
     threading.Thread(target=server.marketing.monitor_loop,daemon=True).start()
     url=f'http://{HOST}:{server.server_port}';print('UGN Marketing —',url,flush=True);print('Keep this window open. Ctrl+C stops the app.',flush=True)
     if open_browser: webbrowser.open(url)
     try: server.serve_forever()
-    finally: server.command_center.stop.set();server.storyboards.stop.set();server.marketing.watch_stop.set();manager.stop=True;manager.wake.set();s.stop=True;s.wake.set();server.server_close()
+    finally: server.automation.stop.set();server.command_center.stop.set();server.storyboards.stop.set();server.marketing.watch_stop.set();manager.stop=True;manager.wake.set();s.stop=True;s.wake.set();server.server_close()
