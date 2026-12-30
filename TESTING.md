@@ -1,3 +1,6 @@
+# Preview 22 verification
+Preview 22 tests community-scoped audience evidence and a mocked local AI contract, forecast minimum sample threshold and missing metric coverage, stale/edited draft scheduling, unmeasured exploratory slots, signed variation approval and duplicate-run protection, actual six-second branded MP4 and persisted template, scoped automation dashboard and non-destructive model checksum verification. Browser smoke exercises Growth Intelligence end to end, including real MP4 download and persistence. Live Ollama inference, real social publication and GPU model inference are not tested.
+
 # Preview 21 verification
 Preview 21 tests local campaign planning and transparent scoring, real ordered pipeline drafts and reviews, transactional analytics import with stale preview rejection and optional metric coverage, application health, and checksum-verified offline backup/restore with media, credential exclusion, traversal rejection and safe automation reset. Browser smoke exercises Strategy Studio and persistence. No live Ollama inference, GPU rendering or real social publication is performed in these new tests.
 
