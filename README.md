@@ -1,4 +1,4 @@
-# UGN Marketing — Community Preview 9
+# UGN Marketing — Community Preview 10
 **UGN Studios · Create. Promote. Grow.**
 
 A free, Windows-first, local-first marketing workstation combining the original UGN AI Video Generator and Social Media Manager. No UGN account, subscription, hosted server, telemetry, or shared community database. Each ZIP starts with zero communities, zero campaigns and zero credentials. Extract every release into its own writable folder; do not overwrite an earlier release if you want a fresh start.
@@ -17,6 +17,8 @@ The portable Windows ZIP includes Python 3.12 for the basic manager; simply run 
 - Campaign link builder: generate UTM-tagged URLs without removing unrelated query parameters or fragments. Existing analytics must be configured separately to measure visits.
 - Analytics: record daily campaign/platform measurements or import a CSV using the supplied template. Identical date/platform/campaign records are replaced, so repeated imports do not double-count. Filter, compare impressions, calculate CTR/engagement rate and export CSV. No invented counts and no automatic platform analytics API.
 - Graphics Studio: choose landscape, square or vertical PNG artwork; customize text, theme and optional local background. Text/theme settings are stored in the installation. The optional background is session-only; download your PNG before closing. This is a template designer, not AI image generation. Upload artwork directly to your chosen platform.
+- **Preview 10:** Facebook Page text and local Reels, Instagram professional-account local Reels via Facebook Login for Business, explicit account verification and AI disclosure. Bring your own authorized Meta tokens; live permissions and eligibility depend on Meta. Videos upload directly to Meta at approved publish time; no hosted backend.
+- **Preview 10:** Launch, event and recruitment video templates in vertical, square or landscape format. Local silent 12-second title-card MP4s use FFmpeg; reusable alone or generated alongside a 3–14-day campaign. Optional automatic modes are prepared for compatible connected destinations; scheduling still requires explicit review.
 - **Preview 9:** System → Install media tools downloads a pinned SHA-256-verified imageio-ffmpeg Windows x64 wheel (~39 MB) to the portable folder; all video editing uses it without a GPU engine. No administrator access or system PATH edits. The video engine script can install full Python and Git through winget after approval.
 - **Preview 9:** Mastodon public text posts (mastodon.social, mastodon.online, mas.to) and Threads text posts using your authorized developer token. Identity is verified, credential fingerprints bind schedules, and uncertain publication is never automatically retried. Media remains manual; Threads requires appropriate app permissions and token renewal when expired.
 - **Preview 8:** Non-destructive MP4 trim with optional video/audio edge fades; reuse a finished promo across empty campaign drafts after an exact review. Existing/planned media, incompatible automatic destinations and non-drafts are skipped. No automatic scheduling or publishing.
@@ -48,7 +50,9 @@ The portable Windows ZIP includes Python 3.12 for the basic manager; simply run 
 | Discord | Yes | Official channel webhook |
 | YouTube | Yes | Official upload API with Desktop OAuth |
 | Bluesky | Yes | Official text/link API; manual for media |
-| TikTok, Instagram, Facebook, X, Reddit | Yes | Manual composer only |
+| Facebook | Yes | Page text and Reels via authorized Page token |
+| Instagram | Yes | Professional account local Reels via Facebook Login for Business token |
+| TikTok, X, Reddit | Yes | Manual composer only |
 
 Each community has its own connection. For Discord create a webhook for a channel you control, open Connections, select the community, and save the secret. Mentions are disabled; media is limited to 8 MiB for automatic Discord uploads. For YouTube create a Desktop app OAuth client in your own Google Cloud project with YouTube Data API enabled, then run **Connect YouTube.cmd**, select the community and supply the downloaded OAuth client JSON. Approve your channel in the browser. Test with a private video; public upload access and quota depend on Google's project approval and terms. Files are limited to 100 MiB. Manual destinations are marked ready at the scheduled time: export, open the platform, post, and confirm manually. No fake posting receipts.
 

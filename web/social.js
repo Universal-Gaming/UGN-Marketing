@@ -180,7 +180,7 @@ function campaignCard(p){
  if(allDraft){
   controls.append(button('Edit',()=>edit(p)));
   controls.append(button('Review & schedule',()=>{
-   const auto=p.targets.filter(t=>t.mode==='auto').map(t=>state.platforms[t.platform].name+(t.platform==='telegram'?' — '+(state.telegram_destinations?.[p.brand]||'Not connected'):['mastodon','threads'].includes(t.platform)?' — '+(state.text_destinations?.[p.brand]?.[t.platform]||'Not connected'):'')).join(', ');
+   const auto=p.targets.filter(t=>t.mode==='auto').map(t=>state.platforms[t.platform].name+(t.platform==='telegram'?' — '+(state.telegram_destinations?.[p.brand]||'Not connected'):['mastodon','threads','facebook','instagram'].includes(t.platform)?' — '+(state.text_destinations?.[p.brand]?.[t.platform]||'Not connected'):'')).join(', ');
    const q='Schedule "'+p.title+'" for '+dateLabel(p.due)+'?\n\n'+(auto?'Automatic upload: '+auto+'\nYouTube visibility: '+p.privacy+'; made for kids: '+(p.made_for_kids?'yes':'no')+'; synthetic disclosure: '+(p.synthetic?'yes':'no')+'\nOnly approved connections will receive uploads.':'Manual destinations will be marked ready; no automatic upload.')+'\n'+(p.render?'A local AI video will be queued.\n':'')+'\nCaption:\n'+p.caption;
    perform('schedule',{id:p.id,confirm:true},q);
   },'tiny positive'));
@@ -221,21 +221,21 @@ $('profileForm').addEventListener('submit',async e=>{
 });
 function renderConnections(){
  const b=$('connectionBrand').value,c=state.connections[b]||{};
- for(const key of ['mastodon','threads']){const label=key[0].toUpperCase()+key.slice(1);$(key+'State').textContent=c[key]?'Credentials saved':'Not connected';$(key+'Destination').textContent=state.text_destinations?.[b]?.[key]||'';$('disconnect'+label).disabled=!c[key];}
+ for(const key of ['mastodon','threads','facebook','instagram']){const label=key[0].toUpperCase()+key.slice(1);$(key+'State').textContent=c[key]?'Credentials saved':'Not connected';$(key+'Destination').textContent=state.text_destinations?.[b]?.[key]||'';$('disconnect'+label).disabled=!c[key];}
  for(const [key,id] of [['discord','discordState'],['youtube','youtubeState'],['bluesky','blueskyState']]){const n=$(id);n.className='chip'+(c[key]?' ok':'');n.textContent=c[key]?'Credentials saved':'Not connected';}
  $('disconnectDiscord').disabled=!c.discord;$('disconnectYoutube').disabled=!c.youtube;$('disconnectBluesky').disabled=!c.bluesky;$('disconnectTelegram').disabled=!c.telegram;$('telegramState').textContent=c.telegram?'Credentials saved':'Not connected';$('telegramDestination').textContent=state.telegram_destinations?.[b]||'';
  const box=$('manualPlatforms');box.replaceChildren();
  for(const [key,meta] of Object.entries(state.platforms)){if(meta.auto)continue;const n=E('div','manualitem');n.append(E('strong','',meta.name),E('p','',meta.note),link('Open ↗',meta.url));box.append(n);}
 }
-$('connectionBrand').addEventListener('change',()=>{showError('','connectionError');$('discordWebhook').value='';$('blueskyHandle').value='';$('blueskyPassword').value='';$('telegramToken').value='';$('telegramChannel').value='';$('mastodonToken').value='';$('threadsToken').value='';renderConnections();});
+$('connectionBrand').addEventListener('change',()=>{showError('','connectionError');$('discordWebhook').value='';$('blueskyHandle').value='';$('blueskyPassword').value='';$('telegramToken').value='';$('telegramChannel').value='';$('mastodonToken').value='';$('threadsToken').value='';$('facebookToken').value='';$('instagramToken').value='';$('facebookPage').value='';$('instagramPage').value='';renderConnections();});
 $('saveDiscord').addEventListener('click',async()=>{
  try{await action('discord',{brand:$('connectionBrand').value,webhook:$('discordWebhook').value.trim()});$('discordWebhook').value='';showError('','connectionError');await refresh(true);}
  catch(e){showError(e.message,'connectionError');}
 });
 $('saveBluesky').addEventListener('click',async()=>{const b=$('saveBluesky');b.disabled=true;try{await action('bluesky',{brand:$('connectionBrand').value,handle:$('blueskyHandle').value.trim(),password:$('blueskyPassword').value.trim()});$('blueskyPassword').value='';showError('','connectionError');await refresh(true);}catch(e){showError(e.message,'connectionError');}finally{b.disabled=false;}});
 $('saveTelegram').onclick=async()=>{const b=$('saveTelegram');b.disabled=true;try{await action('telegram',{brand:$('connectionBrand').value,token:$('telegramToken').value.trim(),channel:$('telegramChannel').value.trim()});$('telegramToken').value='';showError('','connectionError');await refresh(true);}catch(e){showError(e.message,'connectionError');}finally{b.disabled=false;}};
-for(const key of ['mastodon','threads']){const label=key[0].toUpperCase()+key.slice(1);$('save'+label).onclick=async()=>{const b=$('save'+label);b.disabled=true;try{await action(key,{brand:$('connectionBrand').value,token:$(key+'Token').value.trim(),host:key==='mastodon'?$('mastodonHost').value:undefined});$(key+'Token').value='';showError('','connectionError');await refresh(true);}catch(e){showError(e.message,'connectionError');}finally{b.disabled=false;}};}
-for(const [key,id] of [['mastodon','disconnectMastodon'],['threads','disconnectThreads'],['discord','disconnectDiscord'],['youtube','disconnectYoutube'],['bluesky','disconnectBluesky'],['telegram','disconnectTelegram']])$(id).addEventListener('click',async()=>{
+for(const key of ['mastodon','threads','facebook','instagram']){const label=key[0].toUpperCase()+key.slice(1);$('save'+label).onclick=async()=>{const b=$('save'+label);b.disabled=true;try{await action(key,{brand:$('connectionBrand').value,token:$(key+'Token').value.trim(),host:key==='mastodon'?$('mastodonHost').value:undefined,page:['facebook','instagram'].includes(key)?$(key+'Page').value.trim():undefined});$(key+'Token').value='';showError('','connectionError');await refresh(true);}catch(e){showError(e.message,'connectionError');}finally{b.disabled=false;}};}
+for(const [key,id] of [['facebook','disconnectFacebook'],['instagram','disconnectInstagram'],['mastodon','disconnectMastodon'],['threads','disconnectThreads'],['discord','disconnectDiscord'],['youtube','disconnectYoutube'],['bluesky','disconnectBluesky'],['telegram','disconnectTelegram']])$(id).addEventListener('click',async()=>{
  if(!confirm('Remove the local '+key+' connection? Pending campaigns assigned to it will require review.'))return;
  try{await action('disconnect',{brand:$('connectionBrand').value,platform:key});await refresh(true);}
  catch(e){showError(e.message,'connectionError');}

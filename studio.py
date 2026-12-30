@@ -358,6 +358,7 @@ class Handler(BaseHTTPRequestHandler):
                 if action=='profile':return self.json(201,{'brand':social.add_profile(data)})
                 if action=='profile-update':social.update_profile(data.get('id'),data);return self.json(200,{'ok':True})
                 if action=='draft':return self.json(201,{'post':social.save_draft(data)})
+                if action=='template-video':return self.json(201,{'asset':social.template_video(data)})
                 if action=='trim-video':return self.json(201,{'asset':social.trim_video(data)})
                 if action=='media-review':
                     ticket,items,skipped=social.media_review(data.get('group'),data.get('asset'))
@@ -383,7 +384,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif action=='delete':social.delete_draft(data.get('id'))
                 elif action=='discord':social.connect_discord(data.get('brand'),data.get('webhook'))
                 elif action=='bluesky':social.connect_bluesky(data.get('brand'),data.get('handle'),data.get('password'))
-                elif action in ('mastodon','threads'):social.connect_text_social(data.get('brand'),action,data)
+                elif action in ('mastodon','threads','facebook','instagram'):social.connect_text_social(data.get('brand'),action,data)
                 elif action=='telegram':social.connect_telegram(data.get('brand'),data.get('token'),data.get('channel'))
                 elif action=='disconnect':social.disconnect(data.get('brand'),data.get('platform'))
                 else:return self.json(404,{'error':'Unknown social action.'})

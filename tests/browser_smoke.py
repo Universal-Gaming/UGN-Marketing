@@ -12,6 +12,7 @@ from test_marketing import HTML
 from test_preview3 import DID, URI, SESSION
 from test_preview7 import CFG,TOKEN
 from test_preview9 import MAST,THREAD,TOKEN as TEXT_TOKEN
+from test_preview10 import FB,IG,TOKEN as META_TOKEN
 
 ROOT=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as d:
@@ -25,7 +26,7 @@ with tempfile.TemporaryDirectory() as d:
     raw=video.read_bytes();key=manager.import_video(video.name,io.BytesIO(raw),len(raw))
     th=threading.Thread(target=server.serve_forever,daemon=True);th.start()
     try:
-        with patch('marketing.fetch_page',return_value=('https://example.com/',HTML,len(HTML))), patch('social.bluesky_session',return_value=SESSION), patch('social.telegram_credentials',return_value=CFG), patch('social.mastodon_credentials',return_value=MAST), patch('social.threads_credentials',return_value=THREAD), patch('narration.voices',return_value=['Example offline voice']), patch('publishers.bluesky_stats',return_value={'platform':'bluesky','id':URI,'url':'https://bsky.app/profile/'+DID+'/post/3abc123','counts':{'Likes':8,'Replies':None,'Reposts':2,'Quotes':0}}), sync_playwright() as pw:
+        with patch('marketing.fetch_page',return_value=('https://example.com/',HTML,len(HTML))), patch('social.bluesky_session',return_value=SESSION), patch('social.telegram_credentials',return_value=CFG), patch('social.mastodon_credentials',return_value=MAST), patch('social.threads_credentials',return_value=THREAD), patch('social.facebook_credentials',return_value=FB), patch('social.instagram_credentials',return_value=IG), patch('narration.voices',return_value=['Example offline voice']), patch('publishers.bluesky_stats',return_value={'platform':'bluesky','id':URI,'url':'https://bsky.app/profile/'+DID+'/post/3abc123','counts':{'Likes':8,'Replies':None,'Reposts':2,'Quotes':0}}), sync_playwright() as pw:
             browser=pw.chromium.launch(headless=True)
             page=browser.new_page(viewport={'width':1440,'height':900},accept_downloads=True)
             errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
@@ -92,6 +93,35 @@ with tempfile.TemporaryDirectory() as d:
             page.locator('#saveThreads').click()
             expect(page.locator('#threadsState')).to_have_text('Credentials saved')
             expect(page.locator('#threadsToken')).to_have_value('')
+            page.locator('#facebookPage').fill('123')
+            page.locator('#facebookToken').fill(META_TOKEN)
+            page.locator('#saveFacebook').click()
+            expect(page.locator('#facebookState')).to_have_text('Credentials saved')
+            expect(page.locator('#facebookDestination')).to_contain_text('Example Page')
+            expect(page.locator('#facebookToken')).to_have_value('')
+            page.locator('#instagramPage').fill('123')
+            page.locator('#instagramToken').fill(META_TOKEN)
+            page.locator('#saveInstagram').click()
+            expect(page.locator('#instagramState')).to_have_text('Credentials saved')
+            expect(page.locator('#instagramDestination')).to_contain_text('@example')
+            page.locator('[data-tab="campaignStudio"]').first.click()
+            page.locator('#briefTopic').fill('Meta Promo Launch')
+            page.locator('#briefCta').fill('Join today')
+            page.locator('#briefTargets input[value="discord"]').uncheck()
+            page.locator('#briefTargets input[value="bluesky"]').uncheck()
+            page.locator('#briefTargets input[value="facebook"]').check()
+            page.locator('#briefTargets input[value="instagram"]').check()
+            page.locator('#promoOptions summary').click()
+            page.locator('#promoPreset').select_option('event')
+            page.locator('#promoAspect').select_option('vertical')
+            page.locator('#promoHighlight').fill('Explore our community')
+            page.locator('#briefAuto').check()
+            page.locator('#briefSubmit').click()
+            expect(page.locator('#briefMessage')).to_contain_text('3 drafts created with a reusable promo',timeout=90000)
+            expect(page.locator('#groupReports')).to_contain_text('Meta Promo Launch')
+            new_posts=[p for p in manager.posts if p.get('group_name')=='Meta Promo Launch']
+            assert len(new_posts)==3 and len({p['asset'] for p in new_posts})==1
+            assert all(t['status']=='draft' and t['mode']=='auto' for p in new_posts for t in p['targets'])
             page.locator('[data-tab="system"]').first.click()
             expect(page.locator('#dependencyStatus')).to_contain_text('FFmpeg')
             page.locator('[data-tab="seo"]').first.click()
@@ -172,4 +202,4 @@ with tempfile.TemporaryDirectory() as d:
             browser.close()
     finally:
         s.stop=True;s.wake.set();manager.stop=True;manager.wake.set();server.shutdown();server.server_close();th.join()
-print('Browser smoke passed: Mastodon and Threads connection, dependency status, campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')
+print('Browser smoke passed: Facebook and Instagram connections, real template campaign creation, Mastodon and Threads connection, dependency status, campaign media attachment, actual video trimming, community setup, SEO, UTM, metrics, CSV/PNG export, Bluesky connection, public statistics, Image Lab guard, persistence and mobile width.')

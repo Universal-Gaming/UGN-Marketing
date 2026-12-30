@@ -4,14 +4,15 @@ import copy, datetime as dt, hashlib, hmac, json, math, os, re, secrets, shutil,
 from pathlib import Path
 from publishers import check_webhook, discord_publish, youtube_publish, bluesky_publish, bluesky_session, bluesky_credentials, telegram_credentials, telegram_publish, mastodon_credentials, mastodon_publish, threads_credentials, threads_publish, private_write, private_read, PublishRejected, PublishUncertain, MAX_VIDEO
 
+from meta_publish import facebook_credentials,instagram_credentials,facebook_publish,instagram_publish
 from profiles import load_profiles,save_profiles,profile_values,profile_id
 
 PLATFORMS={
  'discord':{'name':'Discord','auto':True,'url':'https://discord.com/app','note':'Official webhook · text or MP4 ≤8 MiB'},
  'youtube':{'name':'YouTube','auto':True,'url':'https://studio.youtube.com/','note':'Official Data API · local OAuth consent and upload quota'},
  'tiktok':{'name':'TikTok','auto':False,'url':'https://www.tiktok.com/upload','note':'Manual upload · direct API requires platform approval'},
- 'instagram':{'name':'Instagram','auto':False,'url':'https://www.instagram.com/','note':'Manual upload · professional publishing API not connected'},
- 'facebook':{'name':'Facebook','auto':False,'url':'https://www.facebook.com/','note':'Manual upload · Page API not connected'},
+ 'instagram':{'name':'Instagram','auto':True,'url':'https://www.instagram.com/','note':'Professional account Reels via Facebook Login for Business'},
+ 'facebook':{'name':'Facebook','auto':True,'url':'https://www.facebook.com/','note':'Owned Page text or Reels · Page access token'},
  'x':{'name':'X','auto':False,'url':'https://x.com/compose/post','note':'Manual composer · API not connected'},
  'reddit':{'name':'Reddit','auto':False,'url':'https://www.reddit.com/submit','note':'Manual composer · respect subreddit rules'},
  'telegram':{'name':'Telegram','auto':True,'url':'https://web.telegram.org/','note':'Owned broadcast channel · bot text or MP4 up to 20 MiB'},
@@ -118,7 +119,7 @@ class SocialManager:
         c=self.config(brand,key)
         return hashlib.sha256(json.dumps(c,sort_keys=True).encode()).hexdigest() if c else None
     def connections(self):
-        return {b:{p:bool(self.config(b,p)) for p in ('discord','youtube','bluesky','telegram','mastodon','threads')} for b in self.brands}
+        return {b:{p:bool(self.config(b,p)) for p in ('discord','youtube','bluesky','telegram','mastodon','threads','facebook','instagram')} for b in self.brands}
     def telegram_destination(self,brand):
         c=self.config(brand,'telegram')
         return (str(c.get('channel_title','Channel'))+' ('+str(c.get('chat_id',''))+')') if c else ''
@@ -143,15 +144,21 @@ class SocialManager:
             if any(p['brand']==brand and any(t['platform']=='telegram' and t['status']=='sending' for t in p['targets']) for p in self.posts):raise ValueError('Wait for active upload to finish.')
             private_write(self.credential_path(brand,'telegram'),config)
     def connect_text_social(self,brand,key,data):
-        if brand not in self.brands or key not in ('mastodon','threads'):raise ValueError('Unknown connection.')
-        try:cfg=mastodon_credentials(data.get('host'),data.get('token')) if key=='mastodon' else threads_credentials(data.get('token'))
+        if brand not in self.brands or key not in ('mastodon','threads','facebook','instagram'):raise ValueError('Unknown connection.')
+        try:
+            if key=='mastodon':cfg=mastodon_credentials(data.get('host'),data.get('token'))
+            elif key=='threads':cfg=threads_credentials(data.get('token'))
+            elif key=='facebook':cfg=facebook_credentials(data.get('page'),data.get('token'))
+            else:cfg=instagram_credentials(data.get('page'),data.get('token'))
         except PublishRejected as e:raise ValueError(str(e)) from None
         with self.lock:
             if any(p['brand']==brand and any(t['platform']==key and t['status']=='sending' for t in p['targets']) for p in self.posts):raise ValueError('Wait for active upload to finish.')
             private_write(self.credential_path(brand,key),cfg)
     def text_destination(self,brand,key):
         cfg=self.config(brand,key)
-        return ('@'+cfg['username']+('@'+cfg['host'] if key=='mastodon' else ' (Threads)')) if cfg else ''
+        if not cfg:return ''
+        if key in ('facebook','instagram'):return ('@' if key=='instagram' else '')+cfg['name']+' ('+cfg['id']+')'
+        return '@'+cfg['username']+('@'+cfg['host'] if key=='mastodon' else ' (Threads)')
     def narration(self,data):
         from narration import synthesize,mux
         mode=data.get('mode')
@@ -174,7 +181,7 @@ class SocialManager:
         finally:self.montage_lock.release()
 
     def disconnect(self,brand,platform):
-        if brand not in self.brands or platform not in ('discord','youtube','bluesky','telegram','mastodon','threads'):raise ValueError('Invalid connection.')
+        if brand not in self.brands or platform not in ('discord','youtube','bluesky','telegram','mastodon','threads','facebook','instagram'):raise ValueError('Invalid connection.')
         with self.lock:
             # Never change an account during a confirmed in-flight attempt.
             if any(account_brand(p['brand'])==account_brand(brand) and any(t['platform']==platform and t['status']=='sending' for t in p['targets']) for p in self.posts):raise ValueError('Wait for active upload to finish.')
@@ -217,6 +224,22 @@ class SocialManager:
                 a={'id':id,'name':name,'size':length,'created':time.time()};self.assets.append(a);self.save()
             return 'u:'+id
         finally:tmp.unlink(missing_ok=True)
+
+    def template_video(self,data):
+        from templates import render_template,validate_template
+        values=validate_template(data)
+        if not self.montage_lock.acquire(blocking=False):raise ValueError('Another media edit is running.')
+        nid=new_id();dest=self.uploads/(nid+'.mp4')
+        try:
+            with tempfile.TemporaryDirectory(dir=self.uploads) as work:
+                folder=Path(work);out=folder/'promo.mp4'
+                render_template(values,folder,out)
+                if not out.is_file() or not 0<out.stat().st_size<=MAX_VIDEO:raise ValueError('Promo output is empty or exceeds 100 MiB.')
+                out.replace(dest)
+            with self.lock:
+                self.assets.append({'id':nid,'name':values['title'],'size':dest.stat().st_size,'created':time.time(),'synthetic':False,'type':'Template promo'});self.save()
+            return 'u:'+nid
+        finally:self.montage_lock.release()
 
     def trim_video(self,data):
         from videoedit import trim,trim_settings
@@ -305,6 +328,13 @@ class SocialManager:
         with self.lock:
             profile=copy.deepcopy(self.brands)
             created=brief_drafts(data,profile,PLATFORMS,validate)
+        promo=data.get('promo')
+        auto=data.get('auto_modes',False)
+        if type(auto)!=bool:raise ValueError('Invalid automatic mode selection.')
+        if promo is not None:
+            from templates import validate_template
+            if not isinstance(promo,dict):raise ValueError('Invalid promo settings.')
+            promo=validate_template(promo)
         model=data.get('model','')
         if model:
             if data.get('local_only_confirm') is not True:raise ValueError('Confirm that Ollama cloud features are disabled.')
@@ -320,10 +350,18 @@ class SocialManager:
                     values=validate(dict(p,title=g['title'],caption=caption[:1800],prompt=g['prompt']),profile)
                     p.update(values);p['writing_source']='local AI — review required'
             finally:self.ai_lock.release()
+        asset=self.template_video(promo) if promo else ''
         with self.lock:
             if self.brands.get(data['brand'])!=profile[data['brand']]:raise ValueError('Community changed while planning. Retry with the updated profile.')
             if len(self.posts)+len(created)>5000:raise ValueError('Draft history limit reached.')
             if any(p['due']<time.time()-60 for p in created):raise ValueError('Campaign start passed during writing. Choose a later time.')
+            for p in created:
+                if asset:p.update(asset=asset,synthetic=False)
+                if auto:
+                    for t in p['targets']:
+                        key=t['platform'];size=self.asset_path(asset).stat().st_size if asset else 0
+                        compatible=(not asset or key not in ('bluesky','mastodon','threads')) and (bool(asset) or key not in ('youtube','instagram')) and (key!='discord' or size<=8*1024*1024) and (key!='telegram' or size<=20*1024*1024)
+                        if compatible and PLATFORMS[key]['auto'] and self.config(p['brand'],key):t['mode']='auto'
             self.posts.extend(created);self.save();return copy.deepcopy(created)
 
     def weekly(self,start,brand=None):
@@ -348,7 +386,7 @@ class SocialManager:
                 key=t['platform'];fingerprint=self.fingerprint(p['brand'],key)
                 if not fingerprint:raise ValueError(f'Connect {PLATFORMS[key]["name"]} for this brand first.')
                 if key in ('bluesky','mastodon','threads') and (p['asset'] or p['render']):raise ValueError(PLATFORMS[key]['name']+' autopublishing supports text only. Choose manual for campaigns with media.')
-                if key=='youtube' and not (p['asset'] or p['render']):raise ValueError('YouTube requires a video asset or automatic generation.')
+                if key in ('youtube','instagram') and not (p['asset'] or p['render']):raise ValueError(PLATFORMS[key]['name']+' requires a video asset or automatic generation.')
                 t['account']=fingerprint
         return p
 
@@ -404,7 +442,7 @@ class SocialManager:
             ticket=hmac.new(self.review_key,json.dumps([prepared,[self.brands[p['brand']] for p in prepared]],sort_keys=True,ensure_ascii=False).encode(),hashlib.sha256).hexdigest()
             items=[]
             for p in prepared:
-                items.append({'id':p['id'],'title':p['title'],'brand':self.brands[p['brand']]['name'],'due':p['due'],'asset':p['asset'],'render':p['render'],'prompt':p['prompt'] if p['render'] else '', 'privacy':p['privacy'],'made_for_kids':p['made_for_kids'],'synthetic':p['synthetic'],'targets':[{'platform':t['platform'],'mode':t['mode'],'caption':caption_for(p['brand'],p['caption'],t['platform'],self.brands),'destination':self.telegram_destination(p['brand']) if t['platform']=='telegram' and t['mode']=='auto' else self.text_destination(p['brand'],t['platform']) if t['platform'] in ('mastodon','threads') and t['mode']=='auto' else ''} for t in p['targets']]})
+                items.append({'id':p['id'],'title':p['title'],'brand':self.brands[p['brand']]['name'],'due':p['due'],'asset':p['asset'],'render':p['render'],'prompt':p['prompt'] if p['render'] else '', 'privacy':p['privacy'],'made_for_kids':p['made_for_kids'],'synthetic':p['synthetic'],'targets':[{'platform':t['platform'],'mode':t['mode'],'caption':caption_for(p['brand'],p['caption'],t['platform'],self.brands),'destination':self.telegram_destination(p['brand']) if t['platform']=='telegram' and t['mode']=='auto' else self.text_destination(p['brand'],t['platform']) if t['platform'] in ('mastodon','threads','facebook','instagram') and t['mode']=='auto' else ''} for t in p['targets']]})
             return ticket,items,prepared
 
     def bulk_schedule(self,group,ticket,confirm):
@@ -467,7 +505,7 @@ class SocialManager:
             posts=copy.deepcopy(self.posts)
             for p in posts:
                 for t in p['targets']:t.pop('account',None)
-            return {'brands':copy.deepcopy(self.brands),'platforms':PLATFORMS,'posts':posts,'assets':self.asset_list(),'connections':self.connections(),'telegram_destinations':{b:self.telegram_destination(b) for b in self.brands},'text_destinations':{b:{k:self.text_destination(b,k) for k in ('mastodon','threads')} for b in self.brands},'engine_available':self.studio.enabled}
+            return {'brands':copy.deepcopy(self.brands),'platforms':PLATFORMS,'posts':posts,'assets':self.asset_list(),'connections':self.connections(),'telegram_destinations':{b:self.telegram_destination(b) for b in self.brands},'text_destinations':{b:{k:self.text_destination(b,k) for k in ('mastodon','threads','facebook','instagram')} for b in self.brands},'engine_available':self.studio.enabled}
 
     def export(self,id,platform):
         with self.lock:
@@ -530,8 +568,8 @@ class SocialManager:
                     key=t['platform'];cfg=self.config(p['brand'],key)
                     if not cfg or self.fingerprint(p['brand'],key)!=t.get('account'):
                         t.update(status='needs_review',detail='Account connection changed or removed; review and create a new schedule.');continue
-                    if key=='youtube' and not media:
-                        t.update(status='failed',detail='YouTube requires a video.');continue
+                    if key in ('youtube','instagram') and not media:
+                        t.update(status='failed',detail=PLATFORMS[key]['name']+' requires a video.');continue
                     t.update(status='sending',detail='Uploading via official API',attempted=now);chosen=(p,t,cfg,media)
             if before!=json.dumps(self.posts,sort_keys=True):self.save()
         if chosen:
@@ -542,6 +580,8 @@ class SocialManager:
                 elif key=='telegram':receipt=telegram_publish(cfg,caption,media)
                 elif key=='mastodon':receipt=mastodon_publish(cfg,caption,media)
                 elif key=='threads':receipt=threads_publish(cfg,caption,media)
+                elif key=='facebook':receipt=facebook_publish(cfg,p,caption,media)
+                elif key=='instagram':receipt=instagram_publish(cfg,p,caption,media)
                 else:receipt=youtube_publish(cfg,p,caption,media)
                 update={'status':'published','receipt':receipt,'detail':receipt['detail'],'finished':time.time()}
             except PublishRejected as e:update={'status':'failed','detail':str(e),'finished':time.time()}
