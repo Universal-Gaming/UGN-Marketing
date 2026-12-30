@@ -13,12 +13,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install pillow imageio-ffmpeg
+      - run: python -m pip install pillow imageio-ffmpeg playwright
       - run: python -m unittest discover -s tests -v
+      - run: python -m playwright install chromium
+      - run: python tests/browser_smoke.py
       - shell: pwsh
         run: ./packaging/build-portable.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: UGN-Marketing-Preview-1-Windows-x64
-          path: dist/UGN-Marketing-Preview-1-Windows-x64.zip
+          name: UGN-Marketing-Preview-2-Windows-x64
+          path: dist/UGN-Marketing-Preview-2-Windows-x64.zip
           if-no-files-found: error

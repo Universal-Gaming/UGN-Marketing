@@ -1,16 +1,23 @@
-# UGN Marketing — Community Preview 1
+# UGN Marketing — Community Preview 2
 **UGN Studios · Create. Promote. Grow.**
 
 A free, Windows-first, local-first marketing workstation combining the original UGN AI Video Generator and Social Media Manager. No UGN account, subscription, hosted server, telemetry, or shared community database. Each ZIP starts with zero communities, zero campaigns and zero credentials. Extract every release into its own writable folder; do not overwrite an earlier release if you want a fresh start.
 
 ## Start
-1. Extract this entire ZIP, e.g. to `D:\UGN-Marketing-P1`.
+1. Extract this entire ZIP, e.g. to `D:\UGN-Marketing-P2`.
 2. Double-click **First Run Setup.cmd** for the optional Python 3.12 x64 setup (uses Windows Package Manager if Python is missing; internet required). Alternatively install Python 3.12 from python.org with its launcher.
 3. Double-click **Start UGN Marketing.cmd**. The program opens its interface in your browser at a private loopback address selected at startup. No backend to host, domain, port forwarding or account needed. Keep its console open.
 4. Create a community profile (name and description; optional website, community link, hashtags and video prompt).
 5. Create a campaign from the profile or open Planner. Generate a template, edit it, choose destinations, attach an MP4 if desired, and save a draft. Review & schedule when ready.
 
-The ZIP is a standalone source distribution, not a compiled EXE or a bundled Python runtime. It has no paid software requirement. Python is a local prerequisite. Mac/Linux users may try `python3 launch.py --ui-only`; Windows is the target. Every extract has separate storage. You can run manager-only copies independently; the GPU engine uses one fixed local port, so only one video engine can run at a time.
+The portable Windows ZIP includes Python 3.12 for the basic manager; simply run the launcher. The separate source ZIP requires Python 3.12. Neither is a compiled desktop EXE. Mac/Linux users may try `python3 launch.py --ui-only`; Windows is the target. Every extract has separate storage. You can run manager-only copies independently; the GPU engine uses one fixed local port, so only one video engine can run at a time.
+
+## Preview 2 marketing tools
+- SEO: audit one public HTML page on demand. Checks HTTPS, title, description, heading structure, canonical hint, robots meta, viewport, Open Graph, alt attributes and language. The checklist score is not a search-engine ranking or an indexing report. JavaScript pages are not rendered. History and downloadable JSON reports stay local.
+- Campaign link builder: generate UTM-tagged URLs without removing unrelated query parameters or fragments. Existing analytics must be configured separately to measure visits.
+- Analytics: record daily campaign/platform measurements or import a CSV using the supplied template. Identical date/platform/campaign records are replaced, so repeated imports do not double-count. Filter, compare impressions, calculate CTR/engagement rate and export CSV. No invented counts and no automatic platform analytics API.
+- Graphics Studio: choose landscape, square or vertical PNG artwork; customize text, theme and optional local background. Text/theme settings are stored in the installation. The optional background is session-only; download your PNG before closing. This is a template designer, not AI image generation. Upload artwork directly to your chosen platform.
+- Publishing integrations remain Discord and YouTube; other platforms use prepared manual posting packs.
 
 ## Local writing and video
 - Template copy and weekly draft plans work immediately, offline. They use your supplied profile facts; customize each draft before publishing.
@@ -34,15 +41,16 @@ Nothing is published from drafts. Review and explicitly approve each schedule, a
 All UGN Marketing settings, campaigns, media and receipts are inside the extracted installation:
 - `data/profiles.json`: community profiles
 - `data/social.json`: campaigns and local tracking
+- `data/marketing.json`: SEO history, analytics measurements, tracking links and design settings
 - `data/private/`: local OAuth and webhook credentials (not encrypted; keep private)
 - `data/social-assets/`, `data/videos/`, `data/exports/`: media and downloadable post packs
 - `data/jobs.json`: video history
 - `engine/`: optional video engine/model files
 
-No previous version is imported. Back up the entire data folder only if you want to retain history. Do not share it, especially private credentials. The separate Ollama program manages its own model files. Publishing sends approved captions/media to your connected social platforms, and optional engine installation contacts upstream download providers. The app's interface and rendering process bind to loopback only. Avoid exposing them to a network. For disposal, close the program and remove its extracted folder; revoke provider credentials separately.
+No previous version is imported. Back up the entire data folder only if you want to retain history. Do not share it, especially private credentials. The separate Ollama program manages its own model files. Publishing sends approved captions/media to your connected social platforms, and optional engine installation contacts upstream download providers. The app's interface and rendering process bind to loopback only. SEO audit requests contact the public URL you submit. Avoid exposing them to a network. For disposal, close the program and remove its extracted folder; revoke provider credentials separately.
 
 ## Preview limitations
-Local metrics count drafts, scheduled destinations and confirmed/manual posts, not actual impressions or followers. SEO automation, content analytics integrations and cross-promotion directory are future features. No public UGN backend or cloud posting while your computer is off. No paid AI API or per-render charge; hardware, electricity, internet and third-party platform limits still apply. Source licenses/attributions: THIRD_PARTY.md. No blanket public source license has been assigned by UGN Studios; confirm licensing before publicly redistributing modified code.
+Planner metrics count drafts and posting states; the Analytics tab displays only manually recorded or imported performance figures. Automatic analytics integrations, site-wide SEO monitoring and cross-promotion directory are future features. No public UGN backend or cloud posting while your computer is off. No paid AI API or per-render charge; hardware, electricity, internet and third-party platform limits still apply. Source licenses/attributions: THIRD_PARTY.md. No blanket public source license has been assigned by UGN Studios; confirm licensing before publicly redistributing modified code.
 
 ## Portable Windows build
 The GitHub Actions workflow tests the source and builds a separate x64 Windows ZIP with the official Python 3.12 embeddable runtime included. Once that build passes, download the workflow artifact, extract it and run **Start UGN Marketing.cmd** without installing Python for the basic manager. The separately optional GPU engine still needs full Python, Git and its model setup. The source ZIP supplied for initial testing does not include the embedded runtime.

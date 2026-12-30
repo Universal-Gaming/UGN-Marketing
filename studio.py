@@ -233,6 +233,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.host_ok(): return self.json(403,{'error':'Local access only.'})
         path=urlsplit(self.path).path;s=self.server.studio
         if path=='/api/status': return self.json(200,s.status())
+        marketing=getattr(self.server,'marketing',None)
+        if marketing and path=='/api/marketing/state':return self.json(200,marketing.snapshot())
         if path=='/api/jobs':
             with s.lock: return self.json(200,{'jobs':list(reversed(s.jobs))})
         social=getattr(self.server,'social',None)
@@ -244,7 +246,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:return self.json(400,{'error':str(e)})
         if social and re.fullmatch(r'/social-media/[0-9a-f]{32}\.mp4',path):
             return self.file(social.uploads/path.rsplit('/',1)[1])
-        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css'):
+        if path in ('/','/index.html','/style.css','/app.js','/social.js','/social.css','/marketing.js','/marketing.css'):
             file=s.root/'web'/('index.html' if path=='/' else path[1:])
             return self.file(file)
         if re.fullmatch(r'/media/[0-9a-f]{32}\.(mp4|png)',path):
@@ -289,6 +291,19 @@ class Handler(BaseHTTPRequestHandler):
             length=int(self.headers.get('Content-Length','0'))
             if not 0<length<=MAX_BODY: raise ValueError('Invalid request size.')
             data=json.loads(self.rfile.read(length))
+            marketing=getattr(self.server,'marketing',None)
+            if marketing and self.path.startswith('/api/marketing/'):
+                action=self.path.rsplit('/',1)[-1]
+                if action=='audit':return self.json(200,marketing.run_audit(data.get('url')))
+                if action=='link':return self.json(200,{'url':marketing.link(data)})
+                if action=='metric':marketing.record([data])
+                elif action=='import':
+                    from marketing import csv_rows
+                    marketing.record(csv_rows(data.get('csv')))
+                elif action=='remove-metric':marketing.remove(data)
+                elif action=='design':marketing.design(data)
+                elif action not in ('metric','import'):return self.json(404,{'error':'Unknown marketing action.'})
+                return self.json(200,marketing.snapshot())
             if social and self.path.startswith('/api/social/'):
                 action=self.path.rsplit('/',1)[-1]
                 if action=='write':
@@ -322,6 +337,8 @@ def serve(root,comfy,engine_enabled=True,open_browser=True):
     server.studio=s
     from social import SocialManager
     manager=SocialManager(s);server.social=manager
+    from marketing import Marketing
+    server.marketing=Marketing(s.data)
     url=f'http://{HOST}:{server.server_port}';print('UGN Marketing —',url,flush=True);print('Keep this window open. Ctrl+C stops the app.',flush=True)
     if open_browser: webbrowser.open(url)
     try: server.serve_forever()
