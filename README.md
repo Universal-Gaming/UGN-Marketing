@@ -1,4 +1,4 @@
-# UGN Marketing — Community Preview 5
+# UGN Marketing — Community Preview 6
 **UGN Studios · Create. Promote. Grow.**
 
 A free, Windows-first, local-first marketing workstation combining the original UGN AI Video Generator and Social Media Manager. No UGN account, subscription, hosted server, telemetry, or shared community database. Each ZIP starts with zero communities, zero campaigns and zero credentials. Extract every release into its own writable folder; do not overwrite an earlier release if you want a fresh start.
@@ -17,6 +17,9 @@ The portable Windows ZIP includes Python 3.12 for the basic manager; simply run 
 - Campaign link builder: generate UTM-tagged URLs without removing unrelated query parameters or fragments. Existing analytics must be configured separately to measure visits.
 - Analytics: record daily campaign/platform measurements or import a CSV using the supplied template. Identical date/platform/campaign records are replaced, so repeated imports do not double-count. Filter, compare impressions, calculate CTR/engagement rate and export CSV. No invented counts and no automatic platform analytics API.
 - Graphics Studio: choose landscape, square or vertical PNG artwork; customize text, theme and optional local background. Text/theme settings are stored in the installation. The optional background is session-only; download your PNG before closing. This is a template designer, not AI image generation. Upload artwork directly to your chosen platform.
+- **Preview 6:** optional local Ollama campaign writing generates distinct daily drafts from a verified brief (requires downloaded model, local-only mode, and user confirmation; review factual claims). Failed/incomplete batches save nothing.
+- **Preview 6:** approve remaining grouped drafts together, after reviewing the exact per-destination captions, modes, media and privacy settings. Any changed draft or connected account invalidates the review. Drafts start manual; edit destinations individually before review if automatic publishing is desired.
+- **Preview 6:** timed plain-text caption editor exports SRT or burns captions into a new MP4 with FFmpeg/libass; original files remain untouched, source audio is retained where present.
 - **Preview 5:** Campaign Studio turns one verified brief into 3–14 daily grouped template drafts. Select destinations; all start manual and unscheduled. Reports count destination states and attach latest matching confirmed YouTube/Bluesky public snapshots without estimating metrics; export JSON. Dates are spaced 24 hours apart, so local clock time can change across daylight-saving transitions.
 - **Preview 5:** AI storyboard suggests four editable prompts from a brief or accepts 2–8 scene prompts, queues one Wan draft clip at a time, and automatically joins completed clips into a silent MP4. Requires the installed video engine and FFmpeg; local GPU performance varies. Explicitly start or cancel a project, preserve completed scenes on failure, and attach the completed promo to Planner after review. An interrupted submission or assembly requires a new project.
 - **Preview 4:** Windows current-user DPAPI protects saved connections and remembered API keys; older plaintext credentials upgrade when successfully read. Credentials generally cannot move to another PC/account; reconnect there. This does not protect against malware running as your Windows user.
@@ -69,3 +72,6 @@ The GitHub Actions workflow tests the source and builds a separate x64 Windows Z
 - Local ComfyUI image workflow: https://docs.comfy.org/get_started/first_generation
 
 - Windows DPAPI: https://learn.microsoft.com/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata
+
+- Ollama local-only mode: https://docs.ollama.com/faq
+- FFmpeg subtitle filter: https://ffmpeg.org/ffmpeg-filters.html#subtitles

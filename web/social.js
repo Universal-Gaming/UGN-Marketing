@@ -31,8 +31,8 @@ function generatedCopy(){
 }
 $('makeCopy').addEventListener('click',generatedCopy);
 $('aiCopy').addEventListener('click',async()=>{
- const b=$('aiCopy');b.disabled=true;showError('');
- try{const d=await action('write',{brand:$('campaignBrand').value,topic:$('campaignTopic').value,model:$('writingModel').value.trim()});$('campaignTitle').value=d.title;$('campaignCaption').value=d.caption;$('autoPrompt').value=d.prompt;updateCount();}
+ if(!confirm('Confirm Ollama is running with cloud features disabled and the model is installed locally.'))return;const b=$('aiCopy');b.disabled=true;showError('');
+ try{const d=await action('write',{brand:$('campaignBrand').value,topic:$('campaignTopic').value,model:$('writingModel').value.trim(),local_only_confirm:true});$('campaignTitle').value=d.title;$('campaignCaption').value=d.caption;$('autoPrompt').value=d.prompt;updateCount();}
  catch(e){showError(e.message);}finally{b.disabled=false;}
 });
 function buildDestinations(preset){
@@ -62,12 +62,17 @@ function fillScene(select){const current=select.value;select.replaceChildren(opt
 function addScene(){const box=$('montageScenes');if(box.children.length>=8)return;const row=E('div','topicrow'),select=E('select');select.setAttribute('aria-label','Video scene');fillScene(select);row.append(select,button('Remove',()=>{if(box.children.length>2)row.remove();$('addScene').disabled=box.children.length>=8;}));box.append(row);$('addScene').disabled=box.children.length>=8;}
 addScene();addScene();$('addScene').addEventListener('click',addScene);
 $('buildMontage').addEventListener('click',async()=>{const b=$('buildMontage');b.disabled=true;showError('');$('montageStatus').textContent='Assembling locally…';try{const d=await action('montage',{title:$('montageTitle').value,aspect:$('montageAspect').value,assets:Array.from($('montageScenes').querySelectorAll('select'),s=>s.value)});await refresh(true);$('campaignAsset').value=d.asset;setAssetPreview();$('montageStatus').textContent='Promo assembled and attached to this draft.';}catch(e){$('montageStatus').textContent=e.message;}finally{b.disabled=false;}});
+function addCue(){const box=$('captionCues');if(box.children.length>=60)return;const row=E('div','caption-cue'),fields=E('div','two');for(const label of ['Start seconds','End seconds']){const wrap=E('div'),l=E('label','',label),input=E('input');input.type='number';input.min='0';input.max='14400';input.step='0.1';input.setAttribute('aria-label',label);input.value=label.startsWith('Start')?String(box.children.length*3):String(box.children.length*3+3);wrap.append(l,input);fields.append(wrap);}const text=E('textarea');text.maxLength=200;text.rows=2;text.placeholder='Caption text';text.setAttribute('aria-label','Caption text');row.append(fields,text,button('Remove caption',()=>{if(box.children.length>1)row.remove();$('addCue').disabled=false;}));box.append(row);$('addCue').disabled=box.children.length>=60;}
+addCue();$('addCue').onclick=addCue;
+function cues(){return Array.from($('captionCues').children,row=>{const [start,end]=row.querySelectorAll('input');return {start:start.value===''?null:Number(start.value),end:end.value===''?null:Number(end.value),text:row.querySelector('textarea').value};});}
+$('exportSrt').onclick=async()=>{try{const d=await action('captions-srt',{cues:cues()}),u=URL.createObjectURL(new Blob([d.srt],{type:'text/plain;charset=utf-8'})),a=E('a');a.download='ugn-captions.srt';a.href=u;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000);$('subtitleMessage').textContent='SRT exported.';}catch(e){$('subtitleMessage').textContent=e.message;}};
+$('burnCaptions').onclick=async()=>{const b=$('burnCaptions');b.disabled=true;$('subtitleMessage').textContent='Rendering captions locally…';try{const d=await action('burn-captions',{asset:$('campaignAsset').value,cues:cues()});await refresh(true);$('campaignAsset').value=d.asset;setAssetPreview();$('subtitleMessage').textContent='Captioned video selected. Save your draft when ready.';}catch(e){$('subtitleMessage').textContent=e.message;}finally{b.disabled=!$('campaignAsset').value;}};
 function setAssetPreview(){
  const id=$('campaignAsset').value,a=state?.assets.find(x=>x.id===id),v=$('assetPreview');
  if(a){v.hidden=false;if(v.getAttribute('src')!==a.url)v.src=a.url;$('autoRender').checked=false;if(a.id.startsWith('g:'))$('ytSynthetic').checked=true;}
  else{v.hidden=true;v.removeAttribute('src');}
  const dl=$('downloadAsset');dl.hidden=!a;if(a){dl.href=a.url;dl.download=(a.name.replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,80)||'ugn-video')+'.mp4';}else dl.removeAttribute('href');
- $('autoPromptBox').hidden=!$('autoRender').checked;$('reformatBox').hidden=!a;
+ $('autoPromptBox').hidden=!$('autoRender').checked;$('reformatBox').hidden=!a;$('burnCaptions').disabled=!a;
 }
 $('campaignAsset').addEventListener('change',setAssetPreview);
 $('reformatAsset').addEventListener('click',async()=>{

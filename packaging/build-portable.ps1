@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $dist = Join-Path $root 'dist'
-$stage = Join-Path $dist 'UGN-Marketing-Preview-5'
+$stage = Join-Path $dist 'UGN-Marketing-Preview-6'
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Path $stage | Out-Null
 Get-ChildItem $root -File | Where-Object { $_.Extension -in '.py','.cmd','.md' } | Copy-Item -Destination $stage
@@ -15,9 +15,9 @@ Add-Content -Path $pth -Value '..' -Encoding ascii
 # Verify the portable Python can import all core modules without a system Python.
 Push-Location $stage
 try {
-  & "$runtime\python.exe" -c "import ssl, launch, studio, social, writing, marketing, images, credentials, campaigns, storyboards; print('Portable core imports OK')"
+  & "$runtime\python.exe" -c "import ssl, launch, studio, social, writing, marketing, images, credentials, campaigns, storyboards, captions; print('Portable core imports OK')"
   if ($LASTEXITCODE -ne 0) { throw 'Portable runtime import test failed' }
 } finally { Pop-Location }
-$artifact = Join-Path $dist 'UGN-Marketing-Preview-5-Windows-x64.zip'
+$artifact = Join-Path $dist 'UGN-Marketing-Preview-6-Windows-x64.zip'
 Compress-Archive -Path $stage -DestinationPath $artifact -Force
 Get-FileHash $artifact -Algorithm SHA256

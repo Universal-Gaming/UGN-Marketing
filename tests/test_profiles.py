@@ -37,9 +37,10 @@ class ProfileTests(unittest.TestCase):
         class Response:
             def __enter__(self):return self
             def __exit__(self,*args):pass
-            def read(self,*args):return json.dumps({'response':json.dumps({'title':'Test','caption':'Caption','prompt':'Scene'})}).encode()
+            def __init__(self,data):self.data=data
+            def read(self,*args):return json.dumps(self.data).encode()
         with patch('urllib.request.build_opener') as op:
-            op.return_value.open.return_value=Response()
+            op.return_value.open.side_effect=[Response({'models':[{'name':'local:3b','size':100000001}]}),Response({'response':json.dumps({'title':'Test','caption':'Caption','prompt':'Scene'})})]
             result=local_copy({'name':'Example'},'launch','local:3b')
             self.assertEqual(result['title'],'Test')
             self.assertEqual(op.return_value.open.call_args.args[0].full_url,'http://127.0.0.1:11434/api/generate')

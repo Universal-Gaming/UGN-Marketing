@@ -339,12 +339,21 @@ class Handler(BaseHTTPRequestHandler):
 
                 action=self.path.rsplit('/',1)[-1]
                 if action=='write':
+                    if data.get('local_only_confirm') is not True:raise ValueError('Confirm Ollama cloud features are disabled.')
                     from writing import local_copy
                     with social.lock: profile=dict(social.brands[data.get('brand')])
                     return self.json(200,local_copy(profile,data.get('topic',''),data.get('model','')))
                 if action=='profile':return self.json(201,{'brand':social.add_profile(data)})
                 if action=='profile-update':social.update_profile(data.get('id'),data);return self.json(200,{'ok':True})
                 if action=='draft':return self.json(201,{'post':social.save_draft(data)})
+                if action=='captions-srt':
+                    from captions import srt
+                    return self.json(200,{'srt':srt(data.get('cues'))})
+                if action=='burn-captions':return self.json(201,{'asset':social.burn_captions(data)})
+                if action=='bulk-review':
+                    ticket,items,_=social.bulk_review(data.get('group'))
+                    return self.json(200,{'ticket':ticket,'items':items})
+                if action=='bulk-schedule':return self.json(200,{'count':social.bulk_schedule(data.get('group'),data.get('ticket'),data.get('confirm'))})
                 if action=='montage':return self.json(201,{'asset':social.montage(data)})
                 if action=='reformat':return self.json(201,{'asset':social.reformat(data.get('asset'),data.get('aspect'))})
                 if action=='brief':return self.json(201,{'posts':social.brief(data)})

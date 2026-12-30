@@ -1,2 +1,2 @@
-# Preview 5 verification
-36 automated tests covering the Preview 4 regressions plus grouped draft creation, truthful report matching, sequential storyboard jobs, cancellation and interrupted-state recovery. Chromium smoke exercises campaign brief/report export and storyboard controls. Storyboard orchestration uses mocked GPU jobs; real FFmpeg assembly is tested independently. No real publishing or GPU inference has been tested.
+# Preview 6 verification
+42 automated tests cover all previous regressions, local AI response validation, cloud-alias rejection, atomic bulk approval with stale review guard, subtitle validation and actual FFmpeg burn-in where libass is available. Chromium smoke covers bulk approval and SRT export. Real Ollama inference, GPU video generation and live social publishing require testing on a user machine.

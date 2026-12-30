@@ -1,6 +1,6 @@
 """Local campaign planner, asset manager and opt-in publishing scheduler."""
 from __future__ import annotations
-import copy, datetime as dt, hashlib, json, math, os, re, shutil, subprocess, threading, time, uuid, zipfile
+import copy, datetime as dt, hashlib, hmac, json, math, os, re, secrets, shutil, subprocess, tempfile, threading, time, uuid, zipfile
 from pathlib import Path
 from publishers import check_webhook, discord_publish, youtube_publish, bluesky_publish, bluesky_session, bluesky_credentials, private_write, private_read, PublishRejected, PublishUncertain, MAX_VIDEO
 
@@ -69,7 +69,7 @@ class SocialManager:
     def __init__(self,studio,start_worker=True):
         self.studio=studio;self.data=studio.data;self.db=self.data/'social.json';self.uploads=self.data/'social-assets';self.exports=self.data/'exports';self.private=self.data/'private'
         for p in (self.uploads,self.exports,self.private):p.mkdir(exist_ok=True)
-        self.lock=threading.RLock();self.montage_lock=threading.Lock();self.wake=threading.Event();self.stop=False
+        self.lock=threading.RLock();self.montage_lock=threading.Lock();self.review_key=secrets.token_bytes(32);self.ai_lock=threading.Lock();self.wake=threading.Event();self.stop=False
         saved=json.loads(self.db.read_text(encoding='utf-8')) if self.db.exists() else {'posts':[],'assets':[]}
         self.posts=saved['posts'];self.assets=saved['assets'];self.brands=load_profiles(self.data)
         for p in self.posts:
@@ -242,10 +242,29 @@ class SocialManager:
             p['updated']=time.time();self.save();return copy.deepcopy(p)
 
     def brief(self,data):
-        from campaigns import brief_drafts
+        from campaigns import brief_drafts,ANGLES
         with self.lock:
-            created=brief_drafts(data,self.brands,PLATFORMS,validate)
+            profile=copy.deepcopy(self.brands)
+            created=brief_drafts(data,profile,PLATFORMS,validate)
+        model=data.get('model','')
+        if model:
+            if data.get('local_only_confirm') is not True:raise ValueError('Confirm that Ollama cloud features are disabled.')
+            if not self.ai_lock.acquire(blocking=False):raise ValueError('Another campaign is being written locally.')
+            try:
+                from writing import local_campaign
+                brief={k:data[k] for k in ('topic','goal','facts','cta') if k in data}
+                generated=local_campaign(profile[data['brand']],brief,ANGLES[:len(created)],model)
+                for p,g in zip(created,generated):
+                    # Keep the user-approved CTA and official URLs even if the model omits them.
+                    suffix='\n\n'.join(x for x in (data.get('cta',''),profile[data['brand']]['site'],profile[data['brand']]['community'],profile[data['brand']]['tags']) if x)
+                    caption=g['caption'][:max(1,1800-len(suffix)-2)]+('\n\n'+suffix if suffix else '')
+                    values=validate(dict(p,title=g['title'],caption=caption[:1800],prompt=g['prompt']),profile)
+                    p.update(values);p['writing_source']='local AI — review required'
+            finally:self.ai_lock.release()
+        with self.lock:
+            if self.brands.get(data['brand'])!=profile[data['brand']]:raise ValueError('Community changed while planning. Retry with the updated profile.')
             if len(self.posts)+len(created)>5000:raise ValueError('Draft history limit reached.')
+            if any(p['due']<time.time()-60 for p in created):raise ValueError('Campaign start passed during writing. Choose a later time.')
             self.posts.extend(created);self.save();return copy.deepcopy(created)
 
     def weekly(self,start,brand=None):
@@ -260,21 +279,75 @@ class SocialManager:
             created.append(self.save_draft(values))
         return created
 
+    def prepare_schedule(self,p):
+        p=copy.deepcopy(p)
+        if any(t['status']!='draft' for t in p['targets']):raise ValueError('Only drafts can be scheduled.')
+        if p['due']<time.time()-60:raise ValueError('Choose a future time, or use the next available minute.')
+        if p['asset'] and not self.asset_path(p['asset']):raise ValueError('A selected video no longer exists.')
+        for t in p['targets']:
+            if t['mode']=='auto':
+                key=t['platform'];fingerprint=self.fingerprint(p['brand'],key)
+                if not fingerprint:raise ValueError(f'Connect {PLATFORMS[key]["name"]} for this brand first.')
+                if key=='bluesky' and (p['asset'] or p['render']):raise ValueError('Bluesky autopublishing supports text only. Choose manual for campaigns with media.')
+                if key=='youtube' and not (p['asset'] or p['render']):raise ValueError('YouTube requires a video asset or automatic generation.')
+                t['account']=fingerprint
+        return p
+
+    def apply_schedule(self,prepared):
+        now=time.time()
+        for p in prepared:
+            for t in p['targets']:t.update(status='scheduled',detail='Waiting for scheduled time')
+            p['approved']=now;p['updated']=now;self.get(p['id']).update(p)
+        self.save();self.wake.set()
+
     def schedule(self,id,confirm):
         if confirm is not True:raise ValueError('Explicit scheduling approval is required.')
+        with self.lock:self.apply_schedule([self.prepare_schedule(self.get(id))])
+
+    def bulk_review(self,group):
+        if not isinstance(group,str) or not ID.fullmatch(group):raise ValueError('Choose a campaign group.')
         with self.lock:
-            p=self.get(id)
-            if any(t['status']!='draft' for t in p['targets']):raise ValueError('Only drafts can be scheduled.')
-            if p['due']<time.time()-60:raise ValueError('Choose a future time, or use the next available minute.')
-            for t in p['targets']:
-                if t['mode']=='auto':
-                    key=t['platform'];fingerprint=self.fingerprint(p['brand'],key)
-                    if not fingerprint:raise ValueError(f'Connect {PLATFORMS[key]["name"]} for this brand first.')
-                    if key=='bluesky' and (p['asset'] or p['render']):raise ValueError('Bluesky autopublishing supports text only. Choose manual for campaigns with media.')
-                    if key=='youtube' and not (p['asset'] or p['render']):raise ValueError('YouTube requires a video asset or automatic generation.')
-                    t['account']=fingerprint
-            for t in p['targets']:t.update(status='scheduled',detail='Waiting for scheduled time')
-            p['approved']=time.time();p['updated']=time.time();self.save();self.wake.set()
+            drafts=[p for p in self.posts if p.get('group_id')==group and all(t['status']=='draft' for t in p['targets'])]
+            if not drafts or len(drafts)>14:raise ValueError('Choose a campaign with 1–14 remaining drafts.')
+            prepared=[self.prepare_schedule(p) for p in sorted(drafts,key=lambda p:(p['due'],p['id']))]
+            # Review exact content, destinations and connected account fingerprints; never expose fingerprints.
+            ticket=hmac.new(self.review_key,json.dumps([prepared,[self.brands[p['brand']] for p in prepared]],sort_keys=True,ensure_ascii=False).encode(),hashlib.sha256).hexdigest()
+            items=[]
+            for p in prepared:
+                items.append({'id':p['id'],'title':p['title'],'brand':self.brands[p['brand']]['name'],'due':p['due'],'asset':p['asset'],'render':p['render'],'prompt':p['prompt'] if p['render'] else '', 'privacy':p['privacy'],'made_for_kids':p['made_for_kids'],'synthetic':p['synthetic'],'targets':[{'platform':t['platform'],'mode':t['mode'],'caption':caption_for(p['brand'],p['caption'],t['platform'],self.brands)} for t in p['targets']]})
+            return ticket,items,prepared
+
+    def bulk_schedule(self,group,ticket,confirm):
+        if confirm is not True or not isinstance(ticket,str):raise ValueError('Explicit review approval is required.')
+        with self.lock:
+            expected,items,prepared=self.bulk_review(group)
+            if not hmac.compare_digest(ticket,expected):raise ValueError('Drafts or connections changed after review. Open a new review before scheduling.')
+            self.apply_schedule(prepared)
+            return len(items)
+
+    def burn_captions(self,data):
+        from captions import srt
+        subtitle=srt(data.get('cues'));asset=data.get('asset')
+        with self.lock:
+            src=self.asset_path(asset)
+            synthetic=bool(src and (asset.startswith('g:') or any(a.get('synthetic') for a in self.assets if 'u:'+a['id']==asset)))
+        if not src or src.stat().st_size>MAX_VIDEO:raise ValueError('Choose an available MP4 under 100 MiB.')
+        ffmpeg=shutil.which('ffmpeg')
+        if not ffmpeg:
+            try:import imageio_ffmpeg;ffmpeg=imageio_ffmpeg.get_ffmpeg_exe()
+            except ImportError:raise ValueError('Install FFmpeg with libass or use the SRT download.')
+        if not self.montage_lock.acquire(blocking=False):raise ValueError('Another media edit is in progress.')
+        id=new_id();dest=self.uploads/(id+'.mp4')
+        try:
+            with tempfile.TemporaryDirectory(dir=self.uploads) as work:
+                folder=Path(work);(folder/'captions.srt').write_text(subtitle,encoding='utf-8');out=folder/'output.mp4'
+                subprocess.run([ffmpeg,'-hide_banner','-loglevel','error','-nostdin','-y','-i',str(src.resolve()),'-map','0:v:0','-map','0:a:0?','-vf','subtitles=captions.srt','-c:v','libx264','-threads','2','-preset','fast','-crf','23','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart',str(out.resolve())],cwd=folder,check=True,timeout=900)
+                if not out.is_file() or not 0<out.stat().st_size<=MAX_VIDEO:raise ValueError('Edited video exceeds the 100 MiB limit.')
+                out.replace(dest)
+            with self.lock:self.assets.append({'id':id,'name':'Captioned promo','size':dest.stat().st_size,'created':time.time(),'synthetic':synthetic,'type':'Captioned MP4'});self.save()
+            return 'u:'+id
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired):raise ValueError('Subtitle rendering failed. Your FFmpeg build needs libass; SRT download remains available.') from None
+        finally:self.montage_lock.release()
 
     def cancel(self,id):
         with self.lock:

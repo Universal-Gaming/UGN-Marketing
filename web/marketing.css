@@ -5,3 +5,5 @@
 .generated-picture{max-width:100%;max-height:420px;object-fit:contain;display:block;border-radius:8px;margin:10px 0}.marketing-entry>button+button,.marketing-entry>a+button{margin-left:8px}
 
 #campaignGroupFilter{min-width:0;max-width:100%;flex:1;color:var(--txt);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 9px}#campaignStudio progress{width:100%;accent-color:var(--cyan)}#storyScenes>div{border-bottom:1px solid var(--line);padding-bottom:10px}#storyScenes .tiny{margin-top:5px}
+
+.review-dialog{color:var(--txt);width:min(820px,94vw);max-height:85vh;overflow:auto;padding:20px}.review-dialog::backdrop{background:#050710c9}.review-dialog #bulkItems{display:grid;gap:10px;margin-bottom:15px}.review-dialog .marketing-entry p{white-space:pre-wrap}.caption-cue{border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:8px}.caption-cue textarea{margin-top:8px}
