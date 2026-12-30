@@ -24,9 +24,12 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install Pillow playwright
       - run: python -m playwright install --with-deps chromium webkit
-      - run: python packaging/build-pwa.py dist/pages
-      - run: python mobile/test_pwa.py dist/pages
       - uses: actions/configure-pages@v5
+        id: pages
+      - run: python packaging/build-pwa.py dist/pages
+        env:
+          SITE_ORIGIN: ${{ steps.pages.outputs.base_url }}
+      - run: python mobile/test_pwa.py dist/pages
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist/pages

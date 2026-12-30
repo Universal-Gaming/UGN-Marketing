@@ -1,0 +1,67 @@
+name: UGN Marketing Android Preview 2
+on:
+  push:
+    branches: [main]
+    paths: ['mobile/web/**', 'mobile/android/**', 'mobile/test_mobile.py', '.github/workflows/mobile-preview-2.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mobile-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright
+      - run: python -m playwright install chromium
+      - run: python mobile/test_mobile.py
+  android:
+    needs: mobile-web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
+      - run: gradle :app:assembleDebug --no-daemon
+        working-directory: mobile/android
+      - name: Verify APK
+        run: |
+          mkdir -p dist
+          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk dist/UGN-Marketing-Mobile-Preview-2-Android.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/UGN-Marketing-Mobile-Preview-2-Android.apk
+          unzip -l dist/UGN-Marketing-Mobile-Preview-2-Android.apk | grep 'assets/index.html'
+          unzip -l dist/UGN-Marketing-Mobile-Preview-2-Android.apk | grep 'assets/app.js'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Android-test-apk
+          path: dist/UGN-Marketing-Mobile-Preview-2-Android.apk
+  publish-android:
+    if: github.ref == 'refs/heads/main'
+    needs: android
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Android-test-apk
+          path: release
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd release
+          sha256sum *.apk > SHA256SUMS-Android-Preview-2.txt
+          if gh release view preview-26 --json assets --jq '[.assets[].name] | index("UGN-Marketing-Mobile-Preview-2-Android.apk") != null' | grep -qx true; then echo "APK already published"; else gh release upload preview-26 *.apk SHA256SUMS-Android-Preview-2.txt; fi

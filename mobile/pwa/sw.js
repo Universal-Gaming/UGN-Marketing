@@ -2,7 +2,7 @@
 // Build replaces the hash; cache and scope are isolated to UGN Marketing.
 const CACHE_PREFIX = 'ugn-marketing-pwa-';
 const CACHE = CACHE_PREFIX + '__BUILD_HASH__';
-const FILES = ['index.html','app.js','style.css','ugn-studios.jpeg','manifest.webmanifest','pwa.js','pwa.css','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png'];
+const FILES = ['index.html','app.js','studio.js','style.css','ugn-studios.jpeg','manifest.webmanifest','pwa.js','pwa.css','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png'];
 const urls = FILES.map(path => new URL(path,self.registration.scope).href);
 const shell = new URL('index.html',self.registration.scope).href;
 self.addEventListener('install',event=>{
