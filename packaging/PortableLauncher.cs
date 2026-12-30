@@ -73,7 +73,7 @@ namespace UGN.Marketing {
                 }
             } catch (Exception e) {
                 Console.Error.WriteLine("UGN Marketing could not start: " + e.Message);
-                Console.Error.WriteLine("Keep this executable in a writable folder, such as Documents. Existing application data will not be overwritten.");
+                Console.Error.WriteLine("Keep this executable in a short writable folder, such as C:\\UGN or Documents. Existing application data will not be overwritten.");
                 if (args.Length == 0 && !Console.IsInputRedirected) {
                     Console.WriteLine("Press Enter to close.");
                     Console.ReadLine();
@@ -94,7 +94,8 @@ namespace UGN.Marketing {
         }
         static void Extract(string root, string expected) {
             Console.WriteLine("First run: verifying and extracting the embedded portable package...");
-            string stage = root + ".staging-" + Guid.NewGuid().ToString("N");
+            // Use a short sibling rather than appending a GUID to the long executable name.
+            string stage = Path.Combine(Path.GetDirectoryName(root), ".ugn-stage-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(stage);
             try {
                 using (Stream stream = Assembly.GetManifestResourceStream("UGN.Payload")) {
