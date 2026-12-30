@@ -92,7 +92,7 @@ def editorial_pack(profile,data):
         p=pillars[i%len(pillars)];destination=platforms[i%len(platforms)];day=start+dt.timedelta(days=i)
         hook=guidance[p];caption='\n\n'.join(x for x in (hook+': '+topic+' — part '+str(i//len(pillars)+1),facts,cta,profile.get('site') or profile.get('community')) if x)
         if len(caption)>LIMITS.get(destination,1800):raise ValueError('Brief exceeds destination length; shorten the facts or choose another destination.')
-        items.append({'date':day.isoformat(),'due':dt.datetime.combine(day,dt.time(12)).timestamp(),'pillar':p,'platform':destination,'title':(hook+': '+topic)[:100],'caption':caption})
+        items.append({'date':day.isoformat(),'due':int(dt.datetime.combine(day,dt.time(12)).timestamp()),'pillar':p,'platform':destination,'title':(hook+': '+topic)[:100],'caption':caption})
     return {'name':name,'items':items,'mode':'local AI angles' if model else 'offline editorial templates'}
 def motion_render(src,out,folder,data,kit):
     from timeline import probe

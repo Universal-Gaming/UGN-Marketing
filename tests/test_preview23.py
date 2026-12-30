@@ -31,7 +31,10 @@ class Preview23Tests(unittest.TestCase):
         r=i.plan_preview(req);self.assertEqual(len(r['pack']['items']),7);self.assertEqual(r['pack']['items'][1]['platform'],'youtube')
         r['pack']['items'][0]['caption']='Tampered'
         with self.assertRaises(ValueError):i.plan_apply(dict(r,confirm=True))
-        r=i.plan_preview(req);self.assertEqual(i.plan_apply(dict(r,confirm=True))['count'],7)
+        r=i.plan_preview(req)
+        # Browser JSON.stringify writes whole-second epoch values as integers.
+        for item in r['pack']['items']:item['due']=int(item['due'])
+        r=json.loads(json.dumps(r));self.assertEqual(i.plan_apply(dict(r,confirm=True))['count'],7)
         with self.assertRaises(ValueError):i.plan_apply(dict(r,confirm=True))
         self.assertTrue(all(p['targets'][0]['status']=='draft' and p['targets'][0]['mode']=='manual' for p in self.m.posts))
         with patch('intelligence23.generate',return_value={'angles':{'education':'Learn','community':'Explore'}}):
