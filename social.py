@@ -1,0 +1,344 @@
+"""Local campaign planner, asset manager and opt-in publishing scheduler."""
+from __future__ import annotations
+import copy, datetime as dt, hashlib, json, math, os, re, shutil, subprocess, threading, time, uuid, zipfile
+from pathlib import Path
+from publishers import check_webhook, discord_publish, youtube_publish, private_write, PublishRejected, PublishUncertain, MAX_VIDEO
+
+from profiles import load_profiles,save_profiles,profile_values,profile_id
+
+PLATFORMS={
+ 'discord':{'name':'Discord','auto':True,'url':'https://discord.com/app','note':'Official webhook · text or MP4 ≤8 MiB'},
+ 'youtube':{'name':'YouTube','auto':True,'url':'https://studio.youtube.com/','note':'Official Data API · local OAuth consent and upload quota'},
+ 'tiktok':{'name':'TikTok','auto':False,'url':'https://www.tiktok.com/upload','note':'Manual upload · direct API requires platform approval'},
+ 'instagram':{'name':'Instagram','auto':False,'url':'https://www.instagram.com/','note':'Manual upload · professional publishing API not connected'},
+ 'facebook':{'name':'Facebook','auto':False,'url':'https://www.facebook.com/','note':'Manual upload · Page API not connected'},
+ 'x':{'name':'X','auto':False,'url':'https://x.com/compose/post','note':'Manual composer · API not connected'},
+ 'reddit':{'name':'Reddit','auto':False,'url':'https://www.reddit.com/submit','note':'Manual composer · respect subreddit rules'},
+ 'bluesky':{'name':'Bluesky','auto':False,'url':'https://bsky.app/','note':'Manual composer · API not connected'}
+}
+ID=re.compile(r'^[0-9a-f]{32}$')
+def new_id():return uuid.uuid4().hex
+def account_brand(brand):return brand
+
+def caption_for(brand,caption,platform,brands):
+    if platform not in ('x','bluesky'):return caption
+    limit=280 if platform=='x' else 300
+    if len(caption)<=limit:return caption
+    link=brands[brand]['site']
+    if not link or link not in caption or len(link)>limit-3:return caption[:limit-1].rstrip()+'…'
+    clean=caption.replace(link,'').strip()
+    return clean[:limit-len(link)-3].rstrip()+'…\n'+link
+
+def template(brand,topic,brands):
+    b=brands[brand];topic=topic.strip()
+    title=topic or ('Discover '+b['name'])
+    opening=(topic+'. ' if topic else '')+b['starter']
+    caption="\n\n".join(x for x in (opening, "\n".join(label+": "+b[key] for label,key in (("Website","site"),("Community","community")) if b[key]), b["tags"]) if x)
+    return {'title':title[:100],'caption':caption[:1800],'prompt':b['prompt'],'brand':brand}
+
+def validate(payload,brands):
+    if not isinstance(payload,dict):raise ValueError('Expected a campaign object.')
+    brand=payload.get('brand','')
+    if brand not in brands:raise ValueError('Unknown brand.')
+    title=payload.get('title','');caption=payload.get('caption','');prompt=payload.get('prompt','')
+    if not isinstance(title,str) or not 1<=len(title.strip())<=100:raise ValueError('Title must be 1–100 characters.')
+    if not isinstance(caption,str) or not 1<=len(caption.strip())<=1800:raise ValueError('Caption must be 1–1800 characters.')
+    if not isinstance(prompt,str) or len(prompt)>4000:raise ValueError('Video prompt must be up to 4000 characters.')
+    due=payload.get('due')
+    if isinstance(due,bool) or not isinstance(due,(int,float)) or not math.isfinite(due) or not 0<due<4102444800:raise ValueError('Choose a valid date/time.')
+    chosen=payload.get('targets')
+    if not isinstance(chosen,list) or not 1<=len(chosen)<=len(PLATFORMS):raise ValueError('Choose at least one destination.')
+    targets=[]
+    for item in chosen:
+        if not isinstance(item,dict):raise ValueError('Invalid destination.')
+        key=item.get('platform');mode=item.get('mode','manual')
+        if key not in PLATFORMS or key in [t['platform'] for t in targets] or mode not in ('manual','auto') or (mode=='auto' and not PLATFORMS[key]['auto']):raise ValueError('Invalid or repeated platform.')
+        targets.append({'platform':key,'mode':mode,'status':'draft'})
+    asset=payload.get('asset','')
+    if not isinstance(asset,str) or (asset and not re.fullmatch(r'[gu]:[0-9a-f]{32}',asset)):raise ValueError('Invalid video asset.')
+    render=payload.get('render',False)
+    if not isinstance(render,bool):raise ValueError('Invalid render selection.')
+    if render and (asset or len(prompt.strip())<3):raise ValueError('Choose either a video asset or prompt-based generation, not both.')
+    privacy=payload.get('privacy','private')
+    made=payload.get('made_for_kids',False);synthetic=payload.get('synthetic',True)
+    if privacy not in ('private','unlisted','public') or type(made)!=bool or type(synthetic)!=bool:raise ValueError('Invalid YouTube audience settings.')
+    if render or asset.startswith('g:'):synthetic=True
+    return dict(brand=brand,title=title.strip(),caption=caption.strip(),prompt=prompt.strip(),due=float(due),targets=targets,asset=asset,render=render,privacy=privacy,made_for_kids=made,synthetic=synthetic)
+
+class SocialManager:
+    def __init__(self,studio,start_worker=True):
+        self.studio=studio;self.data=studio.data;self.db=self.data/'social.json';self.uploads=self.data/'social-assets';self.exports=self.data/'exports';self.private=self.data/'private'
+        for p in (self.uploads,self.exports,self.private):p.mkdir(exist_ok=True)
+        self.lock=threading.RLock();self.wake=threading.Event();self.stop=False
+        saved=json.loads(self.db.read_text(encoding='utf-8')) if self.db.exists() else {'posts':[],'assets':[]}
+        self.posts=saved['posts'];self.assets=saved['assets'];self.brands=load_profiles(self.data)
+        for p in self.posts:
+            for t in p['targets']:
+                if t['status']=='sending':t.update(status='needs_review',detail='Interrupted during upload. Check the destination before retrying.')
+            if p.get('render_stage')=='submitting':p.update(render_stage='failed',render_detail='Interrupted while requesting generation. Check video queue; select the clip or duplicate as a draft.')
+        self.save()
+        self.worker=None
+        if start_worker:
+            self.worker=threading.Thread(target=self.run,daemon=True);self.worker.start()
+
+    def add_profile(self,payload):
+        values=profile_values(payload)
+        with self.lock:
+            key=profile_id(); self.brands[key]=values
+            save_profiles(self.data,self.brands)
+            return key
+
+    def update_profile(self,key,payload):
+        values=profile_values(payload)
+        with self.lock:
+            if key not in self.brands:raise ValueError('Unknown profile.')
+            if any(p['brand']==key and any(t['status'] in ('scheduled','waiting_media','sending') for t in p['targets']) for p in self.posts):raise ValueError('Cancel or finish scheduled campaigns before editing this profile.')
+            self.brands[key]=values;save_profiles(self.data,self.brands)
+
+    def save(self):
+        tmp=self.db.with_suffix('.tmp')
+        tmp.write_text(json.dumps({'posts':self.posts,'assets':self.assets},ensure_ascii=False,indent=2),encoding='utf-8');tmp.replace(self.db)
+
+    def get(self,id):
+        p=next((p for p in self.posts if p['id']==id),None)
+        if not p:raise ValueError('Unknown campaign.')
+        return p
+
+    def credential_path(self,brand,key):
+        return self.private/f'{key}-{account_brand(brand)}.json'
+    def config(self,brand,key):
+        p=self.credential_path(brand,key)
+        if not p.is_file():return None
+        try:return json.loads(p.read_text(encoding='utf-8'))
+        except (OSError,ValueError):return None
+    def fingerprint(self,brand,key):
+        c=self.config(brand,key)
+        return hashlib.sha256(json.dumps(c,sort_keys=True).encode()).hexdigest() if c else None
+    def connections(self):
+        return {b:{p:bool(self.config(b,p)) for p in ('discord','youtube')} for b in self.brands}
+    def connect_discord(self,brand,webhook):
+        if brand not in self.brands:raise ValueError('Unknown brand.')
+        url=check_webhook(webhook)
+        with self.lock:private_write(self.credential_path(brand,'discord'),{'webhook':url})
+    def disconnect(self,brand,platform):
+        if brand not in self.brands or platform not in ('discord','youtube'):raise ValueError('Invalid connection.')
+        with self.lock:
+            # Never change an account during a confirmed in-flight attempt.
+            if any(account_brand(p['brand'])==account_brand(brand) and any(t['platform']==platform and t['status']=='sending' for t in p['targets']) for p in self.posts):raise ValueError('Wait for active upload to finish.')
+            self.credential_path(brand,platform).unlink(missing_ok=True)
+
+    def asset_path(self,key):
+        if not key:return None
+        if not re.fullmatch(r'[gu]:[0-9a-f]{32}',key):raise ValueError('Invalid video asset.')
+        type_,id=key.split(':')
+        if type_=='g':
+            with self.studio.lock:
+                j=next((j for j in self.studio.jobs if j['id']==id and j['status']=='complete'),None)
+            path=self.studio.output/(id+'.mp4') if j else None
+        else:
+            path=self.uploads/(id+'.mp4') if any(a['id']==id for a in self.assets) else None
+        return path if path and path.is_file() else None
+
+    def asset_list(self):
+        with self.studio.lock:
+            generated=[{'id':'g:'+j['id'],'name':j['prompt'][:90],'url':'/media/'+j['id']+'.mp4','type':'AI generated'} for j in self.studio.jobs if j['status']=='complete' and (self.studio.output/(j['id']+'.mp4')).is_file()]
+        uploads=[{'id':'u:'+a['id'],'name':a['name'],'url':'/social-media/'+a['id']+'.mp4','type':'Imported MP4'} for a in self.assets if (self.uploads/(a['id']+'.mp4')).is_file()]
+        return generated+uploads
+
+    def import_video(self,name,reader,length):
+        if not 12<=length<=MAX_VIDEO:raise ValueError('Choose an MP4 under 100 MiB.')
+        name=str(name or 'Video').replace('\\','/').rsplit('/',1)[-1][:100]
+        id=new_id();tmp=self.uploads/(id+'.part');dest=self.uploads/(id+'.mp4')
+        try:
+            first=reader.read(min(64,length))
+            if len(first)<12 or first[4:8]!=b'ftyp':raise ValueError('Expected a standard MP4 file.')
+            remain=length-len(first)
+            with tmp.open('wb') as f:
+                f.write(first)
+                while remain:
+                    chunk=reader.read(min(1024*1024,remain))
+                    if not chunk:raise ValueError('Incomplete upload.')
+                    f.write(chunk);remain-=len(chunk)
+            tmp.replace(dest)
+            with self.lock:
+                a={'id':id,'name':name,'size':length,'created':time.time()};self.assets.append(a);self.save()
+            return 'u:'+id
+        finally:tmp.unlink(missing_ok=True)
+
+    def reformat(self,asset,aspect):
+        """Create a separate padded video asset; never overwrite the source."""
+        sizes={'vertical':(1080,1920),'wide':(1920,1080),'square':(1080,1080)}
+        if aspect not in sizes:raise ValueError('Choose an output aspect ratio.')
+        with self.lock:src=self.asset_path(asset)
+        if not src:raise ValueError('Choose an available video first.')
+        if src.stat().st_size>MAX_VIDEO:raise ValueError('Input exceeds the 100 MiB media tool limit.')
+        ffmpeg=shutil.which('ffmpeg')
+        if not ffmpeg:
+            try:import imageio_ffmpeg;ffmpeg=imageio_ffmpeg.get_ffmpeg_exe()
+            except ImportError:raise ValueError('FFmpeg unavailable. Install the video engine or install FFmpeg on PATH.')
+        w,h=sizes[aspect];id=new_id();tmp=self.uploads/(id+'.part.mp4');dest=self.uploads/(id+'.mp4')
+        vf=f'scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1'
+        try:
+            subprocess.run([ffmpeg,'-hide_banner','-loglevel','error','-y','-i',str(src),'-map','0:v:0','-map','0:a:0?','-vf',vf,'-c:v','libx264','-preset','fast','-crf','23','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-movflags','+faststart',str(tmp)],check=True,timeout=600)
+            if not tmp.is_file() or tmp.stat().st_size>MAX_VIDEO:raise ValueError('Reformatted video exceeds 100 MiB; use a shorter clip.')
+            tmp.replace(dest)
+            with self.lock:
+                self.assets.append({'id':id,'name':f'UGN {aspect} {w}x{h}.mp4','size':dest.stat().st_size,'created':time.time(),'synthetic':asset.startswith('g:') or any(a.get('synthetic') for a in self.assets if 'u:'+a['id']==asset)})
+                self.save()
+            return 'u:'+id
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired):raise ValueError('Video conversion failed. Check the input MP4 and local FFmpeg setup.')
+        finally:tmp.unlink(missing_ok=True)
+    def save_draft(self,payload):
+        values=validate(payload,self.brands)
+        with self.lock:
+            if values['asset'] and not self.asset_path(values['asset']):raise ValueError('Video asset not available.')
+            if any(a.get('synthetic') for a in self.assets if 'u:'+a['id']==values['asset']):values['synthetic']=True
+            if payload.get('id'):
+                p=self.get(payload['id'])
+                if any(t['status']!='draft' for t in p['targets']):raise ValueError('Editing is allowed only for drafts. Duplicate to create a new version.')
+                p.update(values)
+            else:
+                p={'id':new_id(),'created':time.time(),**values};self.posts.append(p)
+            p['updated']=time.time();self.save();return copy.deepcopy(p)
+
+    def weekly(self,start,brand=None):
+        if not isinstance(start,(int,float)) or isinstance(start,bool) or not math.isfinite(start) or start<time.time()-86400:raise ValueError('Choose a valid starting time.')
+        brand=brand or next(iter(self.brands),None)
+        if brand not in self.brands:raise ValueError('Create and select a community profile first.')
+        plan=[(brand,topic) for topic in ('Community introduction','Feature spotlight','Behind the scenes','Community discussion','Tips and highlights','Member invitation','Weekly update')]
+        created=[]
+        # Drafts only; no posting, render, or account interaction until review.
+        for i,(brand,topic) in enumerate(plan):
+            values=template(brand,topic,self.brands);values.update(due=start+i*86400,targets=[{'platform':p,'mode':'manual'} for p in ('discord','youtube','tiktok','instagram','facebook')],asset='',render=False,privacy='private',made_for_kids=False,synthetic=True)
+            created.append(self.save_draft(values))
+        return created
+
+    def schedule(self,id,confirm):
+        if confirm is not True:raise ValueError('Explicit scheduling approval is required.')
+        with self.lock:
+            p=self.get(id)
+            if any(t['status']!='draft' for t in p['targets']):raise ValueError('Only drafts can be scheduled.')
+            if p['due']<time.time()-60:raise ValueError('Choose a future time, or use the next available minute.')
+            for t in p['targets']:
+                if t['mode']=='auto':
+                    key=t['platform'];fingerprint=self.fingerprint(p['brand'],key)
+                    if not fingerprint:raise ValueError(f'Connect {PLATFORMS[key]["name"]} for this brand first.')
+                    if key=='youtube' and not (p['asset'] or p['render']):raise ValueError('YouTube requires a video asset or automatic generation.')
+                    t['account']=fingerprint
+            for t in p['targets']:t.update(status='scheduled',detail='Waiting for scheduled time')
+            p['approved']=time.time();p['updated']=time.time();self.save();self.wake.set()
+
+    def cancel(self,id):
+        with self.lock:
+            p=self.get(id)
+            if any(t['status']=='sending' for t in p['targets']):raise ValueError('Upload in progress. Wait for confirmation.')
+            for t in p['targets']:
+                if t['status'] in ('scheduled','waiting_media','manual_ready','needs_review','failed'):t.update(status='cancelled',detail='Cancelled by owner')
+            self.save()
+    def duplicate(self,id):
+        with self.lock:
+            p=copy.deepcopy(self.get(id))
+            p['targets']=[{'platform':t['platform'],'mode':t['mode']} for t in p['targets']]
+            p['due']=max(p['due'],time.time()+3600)
+            p.pop('id');p['render']=p.get('render',False) and not p.get('asset')
+            return self.save_draft(p)
+    def mark_manual(self,id,platform):
+        with self.lock:
+            t=next((x for x in self.get(id)['targets'] if x['platform']==platform),None)
+            if not t or t['mode']!='manual' or t['status'] not in ('manual_ready','scheduled','waiting_media'):raise ValueError('Destination is not eligible for manual confirmation.')
+            t.update(status='published_manual',detail='Marked posted by owner',finished=time.time());self.save()
+    def delete_draft(self,id):
+        with self.lock:
+            p=self.get(id)
+            if any(t['status']!='draft' for t in p['targets']):raise ValueError('Only drafts can be deleted.')
+            self.posts.remove(p);self.save()
+
+    def snapshot(self):
+        with self.lock:
+            posts=copy.deepcopy(self.posts)
+            for p in posts:
+                for t in p['targets']:t.pop('account',None)
+            return {'brands':copy.deepcopy(self.brands),'platforms':PLATFORMS,'posts':posts,'assets':self.asset_list(),'connections':self.connections(),'engine_available':self.studio.enabled}
+
+    def export(self,id,platform):
+        with self.lock:
+            p=copy.deepcopy(self.get(id))
+            if platform not in ('all',*PLATFORMS):raise ValueError('Invalid destination.')
+            if platform!='all' and not any(t['platform']==platform for t in p['targets']):raise ValueError('Destination is not selected.')
+            path=self.asset_path(p['asset'])
+            if p['render'] and not path:raise ValueError('The generated clip is not ready yet.')
+            target=self.exports/f'{id}-{platform}.zip';tmp=target.with_suffix('.tmp')
+            with zipfile.ZipFile(tmp,'w',zipfile.ZIP_DEFLATED) as z:
+                for t in p['targets']:
+                    key=t['platform']
+                    if platform=='all' or platform==key:
+                        z.writestr(key+'/caption.txt',caption_for(p['brand'],p['caption'],key,self.brands))
+                        z.writestr(key+'/title.txt',p['title'])
+                        z.writestr(key+'/instructions.txt',f'Open {PLATFORMS[key]["url"]}\nReview and publish the supplied caption and video. Respect platform rules.\n')
+                if path:z.write(path,'video.mp4')
+                z.writestr('campaign.txt',p['title']+'\n'+self.brands[p['brand']]['name']+'\n'+dt.datetime.fromtimestamp(p['due'],dt.timezone.utc).isoformat())
+            tmp.replace(target);return target
+    def update_render(self,p):
+        if not p['render'] or p['asset'] or p.get('render_stage')=='failed':return
+        if not self.studio.enabled:
+            p.update(render_stage='waiting_engine',render_detail='Start the manager with the video engine to render.');return
+        if p.get('render_job_id'):
+            with self.studio.lock:
+                j=next((j for j in self.studio.jobs if j['id']==p['render_job_id']),None)
+            if not j or j['status'] in ('failed','cancelled'):
+                p.update(render_stage='failed',render_detail='Video render failed or was cancelled. Review the Video Lab.');return
+            if j['status']=='complete':
+                p.update(asset='g:'+j['id'],render_stage='complete',render_detail='Generated video attached')
+            else:p.update(render_stage=j['status'],render_detail=j.get('stage','Video generation queued'))
+            return
+        # Queue one short vertical Draft, immediately after scheduling; no background repeat.
+        p.update(render_stage='submitting',render_detail='Submitting video generation');self.save()
+        try:
+            j=self.studio.submit({'prompt':p['prompt'],'model':'t2v','preset':'draft','aspect':'vertical','frames':33,'steps':20})
+            p.update(render_job_id=j['id'],render_stage='queued',render_detail='Video queued')
+        except Exception as e:p.update(render_stage='failed',render_detail=str(e)[:300])
+    def tick(self,now=None):
+        now=time.time() if now is None else now;chosen=None
+        with self.lock:
+            before=json.dumps(self.posts,sort_keys=True)
+            for p in self.posts:
+                active=[t for t in p['targets'] if t['status'] in ('scheduled','waiting_media')]
+                if not active:continue
+                if now>p['due']+86400:
+                    for t in active:t.update(status='needs_review',detail='More than 24 hours late; edit or duplicate after review.')
+                    continue
+                self.update_render(p)
+                if now<p['due']:continue
+                media=self.asset_path(p['asset'])
+                for t in active:
+                    if (p['render'] or p['asset']) and not media:
+                        t.update(status='waiting_media',detail='Waiting for video asset; check Video Lab.')
+                        if p.get('render_stage')=='failed':t.update(status='failed',detail=p['render_detail'])
+                        continue
+                    if t['mode']=='manual':
+                        t.update(status='manual_ready',detail='Ready to export and publish manually');continue
+                    if chosen:continue
+                    key=t['platform'];cfg=self.config(p['brand'],key)
+                    if not cfg or self.fingerprint(p['brand'],key)!=t.get('account'):
+                        t.update(status='needs_review',detail='Account connection changed or removed; review and create a new schedule.');continue
+                    if key=='youtube' and not media:
+                        t.update(status='failed',detail='YouTube requires a video.');continue
+                    t.update(status='sending',detail='Uploading via official API',attempted=now);chosen=(p,t,cfg,media)
+            if before!=json.dumps(self.posts,sort_keys=True):self.save()
+        if chosen:
+            p,t,cfg,media=chosen;key=t['platform'];caption=caption_for(p['brand'],p['caption'],key,self.brands)
+            try:
+                receipt=discord_publish(cfg['webhook'],caption,media) if key=='discord' else youtube_publish(cfg,p,caption,media)
+                update={'status':'published','receipt':receipt,'detail':receipt['detail'],'finished':time.time()}
+            except PublishRejected as e:update={'status':'failed','detail':str(e),'finished':time.time()}
+            except PublishUncertain as e:update={'status':'needs_review','detail':str(e),'finished':time.time()}
+            except Exception:update={'status':'needs_review','detail':'Unexpected upload response. Check the destination before attempting again.','finished':time.time()}
+            with self.lock:t.update(update);self.save()
+            return True
+        return False
+    def run(self):
+        while not self.stop:
+            try:sent=self.tick()
+            except Exception:sent=False
+            if sent:time.sleep(10)
+            else:self.wake.wait(3);self.wake.clear()

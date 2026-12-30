@@ -1,0 +1,1 @@
+BRANDS={key:{'name':name,'site':'https://example.org/'+key,'community':'https://example.org/community','tags':'#Gaming','starter':'An original gaming community.','prompt':'An original colorful landscape.'} for key,name in [('ugn','Example Network'),('studios','Example Studio'),('fbnc','Example Guild'),('craft','Example Game')]}

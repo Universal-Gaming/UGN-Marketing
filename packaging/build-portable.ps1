@@ -1,0 +1,23 @@
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$dist = Join-Path $root 'dist'
+$stage = Join-Path $dist 'UGN-Marketing-Preview-1'
+if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+New-Item -ItemType Directory -Path $stage | Out-Null
+Get-ChildItem $root -File | Where-Object { $_.Extension -in '.py','.cmd','.md' } | Copy-Item -Destination $stage
+Copy-Item (Join-Path $root 'web') $stage -Recurse
+$runtime = Join-Path $stage 'runtime'
+$zip = Join-Path $dist 'python-embed.zip'
+Invoke-WebRequest -UseBasicParsing -Uri 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip' -OutFile $zip
+Expand-Archive $zip -DestinationPath $runtime
+$pth = Join-Path $runtime 'python312._pth'
+Add-Content -Path $pth -Value '..' -Encoding ascii
+# Verify the portable Python can import all core modules without a system Python.
+Push-Location $stage
+try {
+  & "$runtime\python.exe" -c "import ssl, launch, studio, social, writing; print('Portable core imports OK')"
+  if ($LASTEXITCODE -ne 0) { throw 'Portable runtime import test failed' }
+} finally { Pop-Location }
+$artifact = Join-Path $dist 'UGN-Marketing-Preview-1-Windows-x64.zip'
+Compress-Archive -Path $stage -DestinationPath $artifact -Force
+Get-FileHash $artifact -Algorithm SHA256

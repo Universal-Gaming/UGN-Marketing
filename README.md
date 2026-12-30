@@ -1,1 +1,48 @@
-# UGN-Marketing
+# UGN Marketing — Community Preview 1
+**UGN Studios · Create. Promote. Grow.**
+
+A free, Windows-first, local-first marketing workstation combining the original UGN AI Video Generator and Social Media Manager. No UGN account, subscription, hosted server, telemetry, or shared community database. Each ZIP starts with zero communities, zero campaigns and zero credentials. Extract every release into its own writable folder; do not overwrite an earlier release if you want a fresh start.
+
+## Start
+1. Extract this entire ZIP, e.g. to `D:\UGN-Marketing-P1`.
+2. Double-click **First Run Setup.cmd** for the optional Python 3.12 x64 setup (uses Windows Package Manager if Python is missing; internet required). Alternatively install Python 3.12 from python.org with its launcher.
+3. Double-click **Start UGN Marketing.cmd**. The program opens its interface in your browser at a private loopback address selected at startup. No backend to host, domain, port forwarding or account needed. Keep its console open.
+4. Create a community profile (name and description; optional website, community link, hashtags and video prompt).
+5. Create a campaign from the profile or open Planner. Generate a template, edit it, choose destinations, attach an MP4 if desired, and save a draft. Review & schedule when ready.
+
+The ZIP is a standalone source distribution, not a compiled EXE or a bundled Python runtime. It has no paid software requirement. Python is a local prerequisite. Mac/Linux users may try `python3 launch.py --ui-only`; Windows is the target. Every extract has separate storage. You can run manager-only copies independently; the GPU engine uses one fixed local port, so only one video engine can run at a time.
+
+## Local writing and video
+- Template copy and weekly draft plans work immediately, offline. They use your supplied profile facts; customize each draft before publishing.
+- Optional AI writing: install Ollama from https://ollama.com/, run it locally, download a compatible small local model (for example `ollama pull qwen2.5:3b`), type the installed model name in Planner and click Generate with AI. UGN only calls the loopback Ollama API. Use locally installed models, not cloud-tagged models; Ollama itself is a separate application. The optional model runs on your own hardware; check generated facts and links. There is no bundled model.
+- Video: install Git for Windows and a compatible NVIDIA driver, then run **Install Video Engine.cmd**. This downloads ComfyUI, CUDA PyTorch and verified Wan 2.1 model weights (roughly 9.8 GB plus dependencies). Allow at least 30 GB free. Run **Start UGN Marketing with Video.cmd** afterwards. Optional **Install Reference Model.cmd** adds VACE. See VIDEO-LAB.md for short-clip presets and GPU memory guidance. Actual generation speed depends on hardware; start with 17 frames.
+- Import MP4 up to 100 MiB, preview or attach clips, reformat for horizontal, vertical or square publishing with FFmpeg (install separately or use the video engine's FFmpeg). Generated clips are silent. No music is added.
+- Approved campaigns may queue a short vertical AI clip automatically when the video engine is up, then wait for the resulting render.
+
+## Publishing
+| Platform | Prepared post packs and scheduling | Actual auto-publishing |
+|---|---|---|
+| Discord | Yes | Official channel webhook |
+| YouTube | Yes | Official upload API with Desktop OAuth |
+| TikTok, Instagram, Facebook, X, Reddit, Bluesky | Yes | Manual composer only |
+
+Each community has its own connection. For Discord create a webhook for a channel you control, open Connections, select the community, and save the secret. Mentions are disabled; media is limited to 8 MiB for automatic Discord uploads. For YouTube create a Desktop app OAuth client in your own Google Cloud project with YouTube Data API enabled, then run **Connect YouTube.cmd**, select the community and supply the downloaded OAuth client JSON. Approve your channel in the browser. Test with a private video; public upload access and quota depend on Google's project approval and terms. Files are limited to 100 MiB. Manual destinations are marked ready at the scheduled time: export, open the platform, post, and confirm manually. No fake posting receipts.
+
+Nothing is published from drafts. Review and explicitly approve each schedule, and choose Auto publish per supported destination. Keep the app running, computer awake and internet connected. Optional Start on Login scripts are opt-in and do not change power settings. If a connection changes or a job is more than 24 hours late, review is required. Interrupted/uncertain uploads are not automatically repeated.
+
+## Storage & privacy
+All UGN Marketing settings, campaigns, media and receipts are inside the extracted installation:
+- `data/profiles.json`: community profiles
+- `data/social.json`: campaigns and local tracking
+- `data/private/`: local OAuth and webhook credentials (not encrypted; keep private)
+- `data/social-assets/`, `data/videos/`, `data/exports/`: media and downloadable post packs
+- `data/jobs.json`: video history
+- `engine/`: optional video engine/model files
+
+No previous version is imported. Back up the entire data folder only if you want to retain history. Do not share it, especially private credentials. The separate Ollama program manages its own model files. Publishing sends approved captions/media to your connected social platforms, and optional engine installation contacts upstream download providers. The app's interface and rendering process bind to loopback only. Avoid exposing them to a network. For disposal, close the program and remove its extracted folder; revoke provider credentials separately.
+
+## Preview limitations
+Local metrics count drafts, scheduled destinations and confirmed/manual posts, not actual impressions or followers. SEO automation, content analytics integrations and cross-promotion directory are future features. No public UGN backend or cloud posting while your computer is off. No paid AI API or per-render charge; hardware, electricity, internet and third-party platform limits still apply. Source licenses/attributions: THIRD_PARTY.md. No blanket public source license has been assigned by UGN Studios; confirm licensing before publicly redistributing modified code.
+
+## Portable Windows build
+The GitHub Actions workflow tests the source and builds a separate x64 Windows ZIP with the official Python 3.12 embeddable runtime included. Once that build passes, download the workflow artifact, extract it and run **Start UGN Marketing.cmd** without installing Python for the basic manager. The separately optional GPU engine still needs full Python, Git and its model setup. The source ZIP supplied for initial testing does not include the embedded runtime.

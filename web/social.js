@@ -1,0 +1,235 @@
+'use strict';
+(() => {
+const $=id=>document.getElementById(id);
+let state=null,profileEditing=null,profileSignature='',editing=null,initialized=false,signature='',selectedDay='',weekStart=weekOf(new Date()),busy=false;
+const E=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;};
+const button=(txt,fn,cls='tiny')=>{const e=E('button',cls,txt);e.type='button';e.addEventListener('click',fn);return e;};
+const link=(txt,url)=>{const e=E('a','tiny',txt);e.href=url;e.target='_blank';e.rel='noopener noreferrer';return e;};
+function weekOf(d){const a=new Date(d);a.setHours(0,0,0,0);a.setDate(a.getDate()-(a.getDay()+6)%7);return a;}
+function dayKey(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function localValue(date){return dayKey(date)+'T'+String(date.getHours()).padStart(2,'0')+':'+String(date.getMinutes()).padStart(2,'0');}
+function defaultDate(){const d=new Date(Date.now()+3600*1000);d.setMinutes(0,0,0);if(d.getTime()<Date.now()+120000)d.setHours(d.getHours()+1);return localValue(d);}
+function dateLabel(timestamp){return new Date(timestamp*1000).toLocaleString([], {weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});}
+function showError(msg,where='campaignError'){$(where).hidden=!msg;$(where).textContent=msg||'';}
+async function response(r){const x=await r.json();if(!r.ok)throw new Error(x.error||'Request failed.');return x;}
+async function token(){const r=await response(await fetch('/api/status'));return r.token;}
+async function action(name,data){return response(await fetch('/api/social/'+name,{method:'POST',headers:{'Content-Type':'application/json','X-UGN-Token':await token()},body:JSON.stringify(data)}));}
+async function copyText(text){try{await navigator.clipboard.writeText(text);}catch(e){showError('Clipboard unavailable. Select and copy the displayed caption.');}}
+function option(label,value){const o=E('option','',label);o.value=value;return o;}
+function captionVariant(p,platform){const cap=p.caption;if(platform!=='x'&&platform!=='bluesky')return cap;const max=platform==='x'?280:300;if(Array.from(cap).length<=max)return cap;const url=state.brands[p.brand].site;if(!url||!cap.includes(url)||url.length>max-3)return Array.from(cap).slice(0,max-1).join('').trimEnd()+'…';return Array.from(cap.replace(url,'').trim()).slice(0,max-url.length-3).join('').trimEnd()+'…\n'+url;}
+function updateCount(){$('captionCount').textContent=$('campaignCaption').value.length+' / 1800';}
+$('campaignCaption').addEventListener('input',updateCount);
+$('copyCaption').addEventListener('click',()=>copyText($('campaignCaption').value));
+function generatedCopy(){
+ if(!state)return;
+ const key=$('campaignBrand').value,b=state.brands[key],topic=$('campaignTopic').value.trim();
+ if(!b){showError('Create a community profile first.');return;}
+ const title=topic||('Discover '+b.name);
+ $('campaignTitle').value=title.slice(0,100);
+ $('campaignCaption').value=[(topic?topic+'. ':'')+b.starter,[b.site?'Website: '+b.site:'',b.community?'Community: '+b.community:''].filter(Boolean).join('\n'),b.tags].filter(Boolean).join('\n\n').slice(0,1800);
+ $('autoPrompt').value=b.prompt;updateCount();
+}
+$('makeCopy').addEventListener('click',generatedCopy);
+$('aiCopy').addEventListener('click',async()=>{
+ const b=$('aiCopy');b.disabled=true;showError('');
+ try{const d=await action('write',{brand:$('campaignBrand').value,topic:$('campaignTopic').value,model:$('writingModel').value.trim()});$('campaignTitle').value=d.title;$('campaignCaption').value=d.caption;$('autoPrompt').value=d.prompt;updateCount();}
+ catch(e){showError(e.message);}finally{b.disabled=false;}
+});
+function buildDestinations(preset){
+ const box=$('destinationList'),prior={};for(const n of box.querySelectorAll('.destination'))prior[n.dataset.platform]={checked:n.querySelector('input').checked,mode:n.querySelector('select').value};
+ box.replaceChildren();const brand=$('campaignBrand').value;
+ for(const [key,meta] of Object.entries(state.platforms)){
+  const row=E('div','destination');row.dataset.platform=key;
+  const label=E('label','checkline');const check=E('input');check.type='checkbox';check.checked=preset?!!preset.find(t=>t.platform===key):prior[key]?.checked??['discord','youtube'].includes(key);
+  const name=E('span','',meta.name);
+  if(meta.auto){const info=E('small','',state.connections[brand]?.[key]?'Connected':'Not connected');name.append(info);}
+  label.append(check,name);
+  const select=E('select');select.setAttribute('aria-label',meta.name+' publishing mode');
+  select.append(option('Manual','manual'));if(meta.auto)select.append(option('Auto publish','auto'));
+  select.value=preset?(preset.find(t=>t.platform===key)?.mode||'manual'):(prior[key]?.mode||'manual');select.disabled=!check.checked;
+  check.addEventListener('change',()=>{select.disabled=!check.checked;});
+  row.append(label,select);box.append(row);
+ }
+}
+$('campaignBrand').addEventListener('change',()=>buildDestinations());
+function refreshAssets(){
+ const current=$('campaignAsset').value;const select=$('campaignAsset');select.replaceChildren(option('Text only / no asset',''));
+ for(const a of state.assets)select.append(option(a.type+' · '+a.name,a.id));
+ if(state.assets.some(a=>a.id===current))select.value=current;
+}
+function setAssetPreview(){
+ const id=$('campaignAsset').value,a=state?.assets.find(x=>x.id===id),v=$('assetPreview');
+ if(a){v.hidden=false;if(v.getAttribute('src')!==a.url)v.src=a.url;$('autoRender').checked=false;if(a.id.startsWith('g:'))$('ytSynthetic').checked=true;}
+ else{v.hidden=true;v.removeAttribute('src');}
+ $('autoPromptBox').hidden=!$('autoRender').checked;$('reformatBox').hidden=!a;
+}
+$('campaignAsset').addEventListener('change',setAssetPreview);
+$('reformatAsset').addEventListener('click',async()=>{
+ const asset=$('campaignAsset').value;if(!asset)return;
+ $('reformatAsset').disabled=true;$('reformatAsset').textContent='Converting…';showError('');
+ try{const d=await action('reformat',{asset,aspect:$('reformatAspect').value});await refresh(true);$('campaignAsset').value=d.asset;setAssetPreview();}
+ catch(e){showError(e.message);}finally{$('reformatAsset').disabled=false;$('reformatAsset').textContent='Reformat';}
+});
+$('autoRender').addEventListener('change',()=>{if($('autoRender').checked){$('campaignAsset').value='';$('ytSynthetic').checked=true;if(!$('autoPrompt').value&&state?.brands[$('campaignBrand').value])$('autoPrompt').value=state.brands[$('campaignBrand').value].prompt;}setAssetPreview();});
+$('importVideo').addEventListener('change',async()=>{
+ const f=$('importVideo').files[0];if(!f)return;
+ if(f.size>100*1024*1024){showError('Video exceeds 100 MiB.');return;}
+ showError('');$('saveCampaign').disabled=true;
+ try{
+  const out=await response(await fetch('/api/social/import',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-UGN-Filename':encodeURIComponent(f.name),'X-UGN-Token':await token()},body:f}));
+  await refresh(true);$('campaignAsset').value=out.asset;setAssetPreview();
+ }catch(e){showError(e.message);}finally{$('saveCampaign').disabled=false;$('importVideo').value='';}
+});
+function reset(){
+ editing=null;$('composerTitle').textContent='New campaign';$('campaignTopic').value='';$('campaignTitle').value='';$('campaignCaption').value='';$('campaignDate').value=defaultDate();$('campaignAsset').value='';$('autoRender').checked=false;$('autoPrompt').value='';$('ytPrivacy').value='private';$('ytKids').checked=false;$('ytSynthetic').checked=true;buildDestinations([{platform:'discord',mode:'manual'},{platform:'youtube',mode:'manual'}]);setAssetPreview();updateCount();showError('');
+}
+$('resetCampaign').addEventListener('click',reset);
+function edit(p){
+ editing=p.id;$('composerTitle').textContent='Edit draft';$('campaignTopic').value='';$('campaignBrand').value=p.brand;$('campaignTitle').value=p.title;$('campaignCaption').value=p.caption;$('campaignDate').value=localValue(new Date(p.due*1000));$('campaignAsset').value=p.asset||'';$('autoRender').checked=!!p.render;$('autoPrompt').value=p.prompt;$('ytPrivacy').value=p.privacy;$('ytKids').checked=p.made_for_kids;$('ytSynthetic').checked=p.synthetic;buildDestinations(p.targets);setAssetPreview();updateCount();showError('');$('campaignForm').scrollIntoView({behavior:'smooth',block:'start'});
+}
+$('campaignForm').addEventListener('submit',async e=>{
+ e.preventDefault();showError('');if(busy)return;
+ const due=new Date($('campaignDate').value).getTime()/1000;
+ const targets=Array.from($('destinationList').querySelectorAll('.destination')).filter(r=>r.querySelector('input').checked).map(r=>({platform:r.dataset.platform,mode:r.querySelector('select').value}));
+ const data={id:editing,brand:$('campaignBrand').value,title:$('campaignTitle').value,caption:$('campaignCaption').value,prompt:$('autoPrompt').value,due,targets,asset:$('campaignAsset').value,render:$('autoRender').checked,privacy:$('ytPrivacy').value,made_for_kids:$('ytKids').checked,synthetic:$('ytSynthetic').checked};
+ busy=true;$('saveCampaign').disabled=true;
+ try{await action('draft',data);reset();await refresh(true);}
+ catch(e){showError(e.message);}finally{busy=false;$('saveCampaign').disabled=false;}
+});
+$('weeklyPlan').addEventListener('click',async()=>{
+ const start=new Date($('campaignDate').value||defaultDate()).getTime()/1000;
+ if(!state?.brands[$('campaignBrand').value]){showError('Create a community profile first.');return;}
+ if(!confirm('Create seven reviewable community campaigns starting '+dateLabel(start)+'? These will be drafts only; nothing will publish.'))return;
+ try{await action('weekly',{start,brand:$('campaignBrand').value});selectedDay='';$('campaignFilter').value='all';await refresh(true);}
+ catch(e){showError(e.message);}
+});
+function statuses(p){return p.targets.map(t=>t.status);}
+function filterMatch(p){
+ const f=$('campaignFilter').value,s=statuses(p);
+ if(f==='all')return true;
+ if(f==='draft')return s.every(v=>v==='draft');
+ if(f==='scheduled')return s.some(x=>['scheduled','waiting_media','sending'].includes(x));
+ if(f==='ready')return s.includes('manual_ready');
+ if(f==='published')return s.some(x=>['published','published_manual'].includes(x));
+ return s.some(x=>['needs_review','failed'].includes(x));
+}
+$('campaignFilter').addEventListener('change',()=>renderList());
+function renderMetrics(){
+ const items=state.posts.flatMap(p=>p.targets),metrics=[['Campaign drafts',state.posts.filter(p=>p.targets.every(t=>t.status==='draft')).length],['Scheduled destinations',items.filter(t=>['scheduled','waiting_media','sending'].includes(t.status)).length],['Confirmed posts',items.filter(t=>['published','published_manual'].includes(t.status)).length],['Manual / needs review',items.filter(t=>['manual_ready','failed','needs_review'].includes(t.status)).length]];
+ $('socialMetrics').replaceChildren();
+ for(const [label,n] of metrics){const c=E('div','metriccard');c.append(E('span','',label),E('strong','',n));$('socialMetrics').append(c);}
+}
+function renderWeek(){
+ const grid=$('weekGrid');grid.replaceChildren();const end=new Date(weekStart);end.setDate(end.getDate()+6);
+ $('weekLabel').textContent=weekStart.toLocaleDateString([],{month:'short',day:'numeric'})+' – '+end.toLocaleDateString([],{month:'short',day:'numeric'});
+ const today=dayKey(new Date());
+ for(let n=0;n<7;n++){const d=new Date(weekStart);d.setDate(d.getDate()+n);const key=dayKey(d);const count=state.posts.filter(p=>dayKey(new Date(p.due*1000))===key).length;
+  const b=button('',()=>{selectedDay=selectedDay===key?'':key;renderWeek();renderList();},'day'+(key===today?' today':'')+(key===selectedDay?' active':''));
+  b.setAttribute('aria-label',d.toDateString()+', '+count+' campaigns');b.append(E('small','',d.toLocaleDateString([],{weekday:'short'})),E('strong','',d.getDate()),E('div','daycount',count?count+' '+(count===1?'campaign':'campaigns'):'—'));grid.append(b);
+ }
+}
+for(const [id,delta] of [['weekPrev',-7],['weekNext',7]])$(id).addEventListener('click',()=>{weekStart.setDate(weekStart.getDate()+delta);selectedDay='';renderWeek();renderList();});
+$('weekToday').addEventListener('click',()=>{weekStart=weekOf(new Date());selectedDay='';renderWeek();renderList();});
+function chip(status){return E('span','status-pill '+status,status.replaceAll('_',' '));}
+async function perform(name,data,question){
+ if(question&&!confirm(question))return;
+ try{await action(name,data);await refresh(true);}
+ catch(e){showError(e.message);}
+}
+async function downloadPack(p,platform='all'){
+ try{
+  const r=await fetch('/api/social/export?id='+encodeURIComponent(p.id)+'&platform='+encodeURIComponent(platform));
+  if(!r.ok){const d=await r.json();throw new Error(d.error||'Export failed.');}
+  const blob=await r.blob(),url=URL.createObjectURL(blob),a=E('a');a.href=url;a.download='UGN-'+p.brand+'-'+platform+'-'+p.id.slice(0,8)+'.zip';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }catch(e){showError(e.message);}
+}
+function campaignCard(p){
+ const card=E('article','campaign'),head=E('div','campaign-header'),title=E('div','campaign-heading');
+ title.append(E('span','brandtag',(state.brands[p.brand]?.name||'Unknown community')),E('h3','',p.title),E('small','',dateLabel(p.due)));
+ const allDraft=p.targets.every(t=>t.status==='draft'),allDone=p.targets.every(t=>['published','published_manual','cancelled','failed','needs_review'].includes(t.status));
+ head.append(title,chip(allDraft?'draft':allDone?'finished':p.targets.some(t=>t.status==='manual_ready')?'manual_ready':'scheduled'));card.append(head);
+ const body=E('div','campaign-content');const caption=E('div','captionbox',p.caption);body.append(caption);
+ if(p.render||p.asset){const a=state.assets.find(a=>a.id===p.asset);body.append(E('div','render-note',a?'Video attached · '+a.type:p.render_detail||'AI generation requested'));if(a)body.append(link('Preview video ↗',a.url));}
+ const targets=E('div','campaign-targets');
+ for(const t of p.targets){
+  const meta=state.platforms[t.platform],row=E('div','target-row'),info=E('div');info.append(E('strong','',meta.name+' · '+(t.mode==='auto'?'auto':'manual')),E('small','',t.detail||'Draft'));
+  const actions=E('div','target-actions');actions.append(chip(t.status),button('Copy',()=>copyText(captionVariant(p,t.platform))));
+  if(t.mode==='manual'){
+   actions.append(link('Open ↗',meta.url));if(['manual_ready','scheduled'].includes(t.status))actions.append(button('Mark posted',()=>perform('mark',{id:p.id,platform:t.platform},'Confirm that you already published this post manually?')));
+  }
+  if(t.receipt?.url)actions.append(link('View post ↗',t.receipt.url));
+  row.append(info,actions);targets.append(row);
+ }
+ body.append(targets);
+ const controls=E('div','campaign-actions');
+ if(allDraft){
+  controls.append(button('Edit',()=>edit(p)));
+  controls.append(button('Review & schedule',()=>{
+   const auto=p.targets.filter(t=>t.mode==='auto').map(t=>state.platforms[t.platform].name).join(', ');
+   const q='Schedule "'+p.title+'" for '+dateLabel(p.due)+'?\n\n'+(auto?'Automatic upload: '+auto+'\nYouTube visibility: '+p.privacy+'; made for kids: '+(p.made_for_kids?'yes':'no')+'; synthetic disclosure: '+(p.synthetic?'yes':'no')+'\nOnly approved connections will receive uploads.':'Manual destinations will be marked ready; no automatic upload.')+'\n'+(p.render?'A local AI video will be queued.\n':'')+'\nCaption:\n'+p.caption;
+   perform('schedule',{id:p.id,confirm:true},q);
+  },'tiny positive'));
+  controls.append(button('Delete',()=>perform('delete',{id:p.id},'Delete this draft?'),'tiny danger'));
+ } else if(p.targets.some(x=>['scheduled','waiting_media','manual_ready','needs_review','failed'].includes(x.status))) controls.append(button('Cancel pending',()=>perform('cancel',{id:p.id},'Cancel all remaining destinations for this campaign? Already published posts are unaffected.'),'tiny danger'));
+ controls.append(button('Duplicate',()=>perform('duplicate',{id:p.id},'Create a new reviewable draft?')));
+ const exportButton=button('Export post pack',()=>downloadPack(p));exportButton.disabled=!!p.render&&!p.asset;controls.append(exportButton);
+ body.append(controls);card.append(body);return card;
+}
+function renderList(){
+ if(!state)return;const box=$('campaignList');box.replaceChildren();
+ const list=state.posts.filter(p=>(!selectedDay||dayKey(new Date(p.due*1000))===selectedDay)&&filterMatch(p)).sort((a,b)=>a.due-b.due);
+ if(!list.length){box.append(E('div','quiet','No campaigns match. Save a draft or generate a weekly plan.'));return;}
+ list.forEach(p=>box.append(campaignCard(p)));
+}
+function fillBrands(){
+ const has=Object.keys(state.brands).length>0;
+ for(const id of ['campaignBrand','connectionBrand']){const old=$(id).value;$(id).replaceChildren();for(const [key,b] of Object.entries(state.brands))$(id).append(option(b.name,key));if(state.brands[old])$(id).value=old;}
+ for(const id of ['weeklyPlan','makeCopy','aiCopy','saveCampaign','saveDiscord'])$(id).disabled=!has;
+ $('campaignBrand').required=true;
+}
+const profileFields={name:'profileName',starter:'profileStarter',site:'profileSite',community:'profileCommunity',tags:'profileTags',prompt:'profilePrompt'};
+function profileEdit(id){
+ profileEditing=id;const b=state.brands[id]||{};$('profileHeading').textContent=id?'Edit community':'New community';
+ for(const [key,field] of Object.entries(profileFields))$(field).value=b[key]||'';
+ showError('','profileError');
+}
+$('newProfile').addEventListener('click',()=>profileEdit(null));
+function renderProfiles(){
+ const box=$('profileList');box.replaceChildren();
+ if(!Object.keys(state.brands).length)box.append(E('p','quiet','No communities yet. Create your first profile to start.'));
+ for(const [id,b] of Object.entries(state.brands)){const row=E('div','manualitem');row.append(E('strong','',b.name),E('p','',b.starter),button('Edit',()=>profileEdit(id)),button('Create campaign',()=>{$('campaignBrand').value=id;reset();generatedCopy();document.querySelector('[data-tab="planner"]').click();}));box.append(row);}
+}
+$('profileForm').addEventListener('submit',async e=>{
+ e.preventDefault();const data={id:profileEditing};for(const [key,field] of Object.entries(profileFields))data[key]=$(field).value;
+ try{await action(profileEditing?'profile-update':'profile',data);profileEdit(null);await refresh(true);}
+ catch(e){showError(e.message,'profileError');}
+});
+function renderConnections(){
+ const b=$('connectionBrand').value,c=state.connections[b]||{};
+ for(const [key,id] of [['discord','discordState'],['youtube','youtubeState']]){const n=$(id);n.className='chip'+(c[key]?' ok':'');n.textContent=c[key]?'Credentials saved':'Not connected';}
+ $('disconnectDiscord').disabled=!c.discord;$('disconnectYoutube').disabled=!c.youtube;
+ const box=$('manualPlatforms');box.replaceChildren();
+ for(const [key,meta] of Object.entries(state.platforms)){if(meta.auto)continue;const n=E('div','manualitem');n.append(E('strong','',meta.name),E('p','',meta.note),link('Open ↗',meta.url));box.append(n);}
+}
+$('connectionBrand').addEventListener('change',()=>{showError('','connectionError');$('discordWebhook').value='';renderConnections();});
+$('saveDiscord').addEventListener('click',async()=>{
+ try{await action('discord',{brand:$('connectionBrand').value,webhook:$('discordWebhook').value.trim()});$('discordWebhook').value='';showError('','connectionError');await refresh(true);}
+ catch(e){showError(e.message,'connectionError');}
+});
+for(const [key,id] of [['discord','disconnectDiscord'],['youtube','disconnectYoutube']])$(id).addEventListener('click',async()=>{
+ if(!confirm('Remove the local '+key+' connection? Pending campaigns assigned to it will require review.'))return;
+ try{await action('disconnect',{brand:$('connectionBrand').value,platform:key});await refresh(true);}
+ catch(e){showError(e.message,'connectionError');}
+});
+async function refresh(force=false){
+ try{
+  state=await response(await fetch('/api/social/state'));
+  const ps=JSON.stringify(state.brands);if(ps!==profileSignature){profileSignature=ps;fillBrands();renderProfiles();}
+  if(!initialized){reset();if(Object.keys(state.brands).length)generatedCopy();else document.querySelector('[data-tab="profiles"]').click();initialized=true;}
+  const next=JSON.stringify([state.brands,state.posts,state.assets,state.connections]);
+  if(force||next!==signature){signature=next;refreshAssets();renderMetrics();renderWeek();renderList();renderConnections();}
+  $('socialNotice').hidden=true;
+ }catch(e){$('socialNotice').hidden=false;$('socialNotice').textContent='Local manager connection lost. Restart the application. '+e.message;}
+}
+refresh(true);setInterval(refresh,4000);
+})();

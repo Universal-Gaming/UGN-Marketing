@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark"><title>UGN Marketing | UGN Studios</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/social.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/"><span class="brandmark">U<span>G</span>N</span><span><strong>UGN MARKETING</strong><small>BY UGN STUDIOS</small></span></a>
+  <nav aria-label="Main navigation"><button class="nav active" data-tab="planner">Planner</button><button class="nav" data-tab="profiles">Communities</button><button class="nav" data-tab="create">Video Lab</button><button class="nav" data-tab="gallery">Gallery <span id="galleryCount">0</span></button><button class="nav" data-tab="connections">Connections</button><button class="nav" data-tab="system">System</button></nav>
+  <div class="status" id="topStatus"><span class="dot"></span><span>Connecting…</span></div>
+</header>
+<main>
+<section id="planner" class="tab active">
+  <div class="heading"><div><p class="eyebrow">UGN STUDIOS / SOCIAL WORKSPACE</p><h1>Plan. Create. <em>Publish.</em></h1><p class="sub">Your private workspace for community campaigns, videos and publishing.</p></div><button class="secondary" id="weeklyPlan">Generate 7-day draft plan</button></div>
+  <div id="socialNotice" class="notice" hidden></div>
+  <div class="socialMetrics" id="socialMetrics"></div>
+  <section class="panel calendar"><div class="section-title"><h2>Publishing calendar</h2><div class="weekcontrols"><button class="tiny" id="weekPrev" aria-label="Previous week">‹</button><span id="weekLabel" class="muted"></span><button class="tiny" id="weekNext" aria-label="Next week">›</button><button class="tiny" id="weekToday">Today</button></div></div><div id="weekGrid" class="weekgrid"></div></section>
+  <div class="social-workspace">
+    <form class="panel controls social-compose" id="campaignForm">
+      <div class="section-title"><h2 id="composerTitle">New campaign</h2><button type="button" class="subtle" id="resetCampaign">Clear</button></div>
+      <label for="campaignBrand">Brand</label><select id="campaignBrand"></select>
+      <label for="campaignTopic">Topic</label><div class="topicrow"><input id="campaignTopic" placeholder="e.g. New season announcement" maxlength="100"><button class="tiny" id="makeCopy" type="button">Template copy</button></div>
+      <details><summary>Optional local AI writing</summary><label for="writingModel">Installed Ollama model</label><div class="topicrow"><input id="writingModel" placeholder="e.g. qwen2.5:3b" maxlength="100"><button type="button" id="aiCopy" class="tiny">Generate with AI</button></div><p class="hint">Requires Ollama running locally with a downloaded model.</p></details><label for="campaignTitle">Title</label><input id="campaignTitle" maxlength="100" required placeholder="Campaign title">
+      <label for="campaignCaption">Caption</label><textarea id="campaignCaption" maxlength="1800" rows="7" required placeholder="Write or generate your caption…"></textarea><div class="promptfoot"><span id="captionCount">0 / 1800</span><button type="button" class="subtle" id="copyCaption">Copy caption</button></div>
+      <label for="campaignDate">Publish date &amp; time <span class="muted">· local time</span></label><input type="datetime-local" id="campaignDate" required>
+      <div class="line"></div>
+      <label for="campaignAsset">Video asset</label><select id="campaignAsset"><option value="">Text only / no asset</option></select><div class="upload-row"><label class="upload-label" for="importVideo">Import MP4</label><input id="importVideo" type="file" accept="video/mp4,.mp4"><small class="muted">Up to 100 MiB</small></div>
+      <video id="assetPreview" controls preload="metadata" hidden></video><div id="reformatBox" class="topicrow" hidden><select id="reformatAspect" aria-label="New video aspect"><option value="vertical">Vertical 9:16</option><option value="wide">Landscape 16:9</option><option value="square">Square 1:1</option></select><button class="tiny" id="reformatAsset" type="button">Reformat</button></div>
+      <label class="checkline"><input type="checkbox" id="autoRender"> Generate a vertical AI clip when scheduled</label>
+      <div id="autoPromptBox" hidden><label for="autoPrompt">Video prompt</label><textarea id="autoPrompt" maxlength="4000" rows="4" placeholder="Describe the promotional scene…"></textarea><p class="hint">Draft resolution, 33 frames, silent MP4. Requires installed video models.</p></div>
+      <div class="line"></div>
+      <label>Destinations</label><div id="destinationList" class="destinations"></div>
+      <details id="ytOptions"><summary>YouTube upload settings</summary><label for="ytPrivacy">Visibility</label><select id="ytPrivacy"><option value="private">Private (test upload)</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select><label class="checkline"><input id="ytKids" type="checkbox"> Made for kids</label><label class="checkline"><input id="ytSynthetic" type="checkbox" checked> Disclose realistic altered/synthetic media</label><p class="hint">AI-generated assets always disclose synthetic content. Review the audience setting for every campaign.</p></details>
+      <p class="hint">Drafts never publish automatically. Review and schedule each campaign when ready.</p>
+      <button class="generate" id="saveCampaign" type="submit">Save draft</button><p class="error" id="campaignError" role="alert" hidden></p>
+    </form>
+    <section class="panel pipeline"><div class="section-title"><h2>Campaigns</h2><select id="campaignFilter" aria-label="Filter campaigns"><option value="all">All campaigns</option><option value="draft">Drafts</option><option value="scheduled">Scheduled / preparing</option><option value="ready">Manual ready</option><option value="published">Published</option><option value="attention">Needs attention</option></select></div><div id="campaignList" class="campaign-list"><div class="quiet">Loading campaigns…</div></div></section>
+  </div>
+</section>
+<section id="profiles" class="tab">
+<div class="heading"><div><h1>Your <em>communities.</em></h1><p class="sub">Create independent profiles for your servers, studios or channels.</p></div></div>
+<div class="system-grid"><form class="panel controls" id="profileForm"><div class="section-title"><h2 id="profileHeading">New community</h2><button type="button" class="subtle" id="newProfile">New profile</button></div>
+<label for="profileName">Community name</label><input id="profileName" maxlength="80" required placeholder="Your community name">
+<label for="profileStarter">Description</label><textarea id="profileStarter" maxlength="700" rows="4" required placeholder="What should people know about your community?"></textarea>
+<label for="profileSite">Website (optional)</label><input id="profileSite" type="url" maxlength="400" placeholder="https://example.com">
+<label for="profileCommunity">Community link (optional)</label><input id="profileCommunity" type="url" maxlength="400" placeholder="https://discord.gg/…">
+<label for="profileTags">Hashtags (optional)</label><input id="profileTags" maxlength="200" placeholder="#Gaming #IndieGames">
+<label for="profilePrompt">Default video prompt (optional)</label><textarea id="profilePrompt" maxlength="2000" rows="3" placeholder="Describe a promotional visual"></textarea>
+<button class="generate" type="submit">Save community</button><p class="error" id="profileError" role="alert" hidden></p></form>
+<section class="panel system-panel"><h2>Saved communities</h2><div id="profileList"></div><p class="hint">Separate publishing connections per profile. Saved inside this installation's data folder.</p></section></div></section>
+<section id="connections" class="tab">
+  <div class="heading"><div><h1>Publishing <em>connections</em></h1><p class="sub">Connect only accounts and channels you control.</p></div></div>
+  <div class="panel connection-brand"><label for="connectionBrand">Account / brand</label><select id="connectionBrand"></select><p class="hint">Each community has separate publishing connections.</p></div>
+  <div class="system-grid connectgrid">
+    <section class="panel system-panel"><div class="section-title"><h2>Discord</h2><span class="chip" id="discordState">Not connected</span></div><p>Official channel webhook. Supports scheduled captions and small MP4 attachments. Mentions disabled.</p><div class="connection-form"><label for="discordWebhook">Channel webhook URL</label><input type="password" id="discordWebhook" autocomplete="off" placeholder="https://discord.com/api/webhooks/…"><div class="connection-buttons"><button class="secondary" id="saveDiscord">Save connection</button><button class="tiny" id="disconnectDiscord">Disconnect</button></div></div><p class="hint">Create the webhook under Discord channel settings → Integrations → Webhooks. The secret stays in your local private settings.</p></section>
+    <section class="panel system-panel"><div class="section-title"><h2>YouTube</h2><span class="chip" id="youtubeState">Not connected</span></div><p>Official YouTube Data API upload with your own Google OAuth consent. Uploads default to private.</p><ol><li>Enable YouTube Data API v3 in your Google Cloud project.</li><li>Create a Desktop app OAuth client and download its JSON.</li><li>Run <code>Connect YouTube.cmd</code>, select the brand and approve the correct channel.</li><li>Refresh this page and test a private upload.</li></ol><div class="connection-buttons"><a class="tiny" href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Google Cloud Console ↗</a><button class="tiny" id="disconnectYoutube">Disconnect locally</button></div></section>
+  </div>
+  <section class="panel system-panel manual-platforms"><h2>Manual publishing destinations</h2><p>Download prepared MP4 and caption packs, open the official composer, and mark the post complete. No passwords, scraping or paid API workarounds.</p><div id="manualPlatforms" class="manualgrid"></div></section>
+  <p class="error" id="connectionError" hidden role="alert"></p>
+</section>
+<section id="create" class="tab">
+  <div class="heading"><div><p class="eyebrow">UGN STUDIOS / CREATOR WORKSPACE</p><h1>Make your next <em>scene.</em></h1><p class="sub">Turn a prompt into cinematic video on your own GPU.</p></div><div class="local"><span class="localicon">∞</span><div><strong>Unlimited local renders</strong><small>No credits, account or subscription</small></div></div></div>
+  <div id="notice" class="notice" role="status" hidden></div>
+  <div class="workspace">
+    <form class="panel controls" id="form">
+      <div class="section-title"><h2>Scene setup</h2><span class="chip">Local AI</span></div>
+      <label for="model">Generation model</label>
+      <select id="model"><option value="t2v">Wan 2.1 · 1.3B text-to-video</option><option value="vace">Wan 2.1 VACE · 1.3B reference</option></select>
+      <div class="hint" id="modelHint">Lightweight starting model, designed for shorter clips.</div>
+      <div id="referenceBox" hidden><label for="reference">Reference image (JPG or PNG)</label><input id="reference" type="file" accept="image/png,image/jpeg"><p class="hint">VACE uses the image as a visual reference, not an exact first frame.</p><img id="referencePreview" alt="Selected reference image" hidden></div>
+      <label for="prompt">Describe your video</label>
+      <textarea id="prompt" maxlength="4000" rows="5" placeholder="A slow cinematic flyover of a luminous alien landscape, purple nebulae, cyan crystals, floating islands, dramatic sunset…"></textarea>
+      <div class="promptfoot"><span id="charCount">0 / 4000</span><button type="button" id="clearPrompt" class="subtle">Clear</button></div>
+      <div class="promptquick"><button type="button" data-template="community">Community promo</button><button type="button" data-template="game">Game trailer</button><button type="button" data-template="space">Studio intro</button></div>
+      <label for="negative">Avoid <span class="muted">· optional</span></label><textarea id="negative" maxlength="2000" rows="2">blurry, distorted anatomy, jitter, flickering, low quality, text, watermark</textarea>
+      <div class="line"></div>
+      <label>Quality preset</label>
+      <div class="presets" id="presets"><button type="button" data-preset="draft" class="chosen"><strong>Draft</strong><small>Low memory</small></button><button type="button" data-preset="balanced"><strong>Balanced</strong><small>More detail</small></button><button type="button" data-preset="480p"><strong>480p</strong><small>Heavier</small></button></div>
+      <div class="two">
+        <div><label for="aspect">Orientation</label><select id="aspect"><option value="wide">Landscape</option><option value="vertical">Vertical</option><option value="square">Square</option></select></div>
+        <div><label for="frames">Clip length</label><select id="frames"><option value="17">1.1 sec · 17 frames</option><option value="33">2.1 sec · 33 frames</option><option value="49">3.1 sec · 49 frames</option><option value="65">4.1 sec · 65 frames</option><option value="81">5.1 sec · 81 frames</option></select></div>
+      </div>
+      <details><summary>Advanced settings</summary><div class="two"><div><label for="steps">Steps</label><input id="steps" type="number" min="10" max="40" value="20"></div><div><label for="seed">Seed</label><input id="seed" type="number" min="0" max="9007199254740991" placeholder="Random"></div></div></details>
+      <div class="renderinfo" id="renderInfo"></div>
+      <button class="generate" id="generate" type="submit"><span>✧</span> Queue video</button>
+      <p class="footnote">Runs one clip at a time. Longer and larger clips can be slow or exceed available memory.</p>
+      <p class="error" id="formError" role="alert" hidden></p>
+    </form>
+    <div class="right">
+      <section class="panel result">
+        <div class="section-title"><h2>Preview</h2><span class="chip" id="previewMode">MP4 · 16 FPS</span></div>
+        <div id="previewStage" class="preview-stage"><div class="empty"><div class="orb"><span>▶</span></div><strong>Your next scene begins here</strong><p>Generated clips appear here after rendering.</p></div></div>
+        <div class="result-bar" id="resultBar"><span>Awaiting generation</span></div>
+      </section>
+      <section class="panel queue"><div class="section-title"><h2>Render queue</h2><span id="queueCount" class="chip">0 jobs</span></div><div id="queueList" class="queueList"><div class="quiet">No renders queued.</div></div></section>
+      <section class="panel recent"><div class="section-title"><h2>Recent renders</h2><button type="button" class="subtle" data-tab="gallery">View gallery →</button></div><div id="recentList" class="cards"></div></section>
+    </div>
+  </div>
+</section>
+<section id="gallery" class="tab">
+  <div class="heading"><div><p class="eyebrow">YOUR LOCAL LIBRARY</p><h1>Video gallery</h1><p class="sub">Watch, download and reuse your completed renders.</p></div><button class="secondary" data-tab="create">+ Create a video</button></div>
+  <div id="galleryList" class="gallery-grid"></div>
+</section>
+<section id="system" class="tab">
+  <div class="heading"><div><p class="eyebrow">LOCAL RENDER ENGINE</p><h1>System</h1><p class="sub">Manage your generation environment and models.</p></div><button class="secondary" id="refreshSystem">Refresh status</button></div>
+  <div class="system-grid"><section class="panel system-panel"><h2>Hardware & storage</h2><div id="hardware"></div><div class="line"></div><h3>RTX 4050 profile</h3><p>Draft clips use low resolution, tiled VAE decoding, CPU text encoding and sequential processing. Keep your laptop plugged in and other GPU-heavy apps closed.</p></section><section class="panel system-panel"><h2>Model library</h2><div id="modelLibrary"></div></section><section class="panel system-panel"><h2>Setup & help</h2><ol><li>Install Python 3.12 x64 and Git.</li><li>Run <code>Install Video Engine.cmd</code> to download the engine and model.</li><li>Run <code>Start UGN Marketing with Video.cmd</code> to render.</li><li>Optional: run <code>Install Reference Model.cmd</code> for VACE.</li></ol><p>Videos are stored in <code>data/videos</code>. The engine log is <code>data/engine.log</code>.</p></section><section class="panel system-panel"><h2>Privacy & ownership</h2><p>Prompts, reference images and renders stay on this computer. Model downloads require internet on initial setup; no paid services are used.</p><p>Wan by Wan-AI · ComfyUI by Comfy Org · FFmpeg video encoding. See THIRD_PARTY.md for source and license information.</p><p class="muted">Preview 1 · UGN Studios</p></section></div>
+</section>
+</main>
+<footer><span>UGN MARKETING <span class="muted">/ PREVIEW 1</span></span><small>Local campaigns · Local generation · Official publishing APIs</small><a href="https://universalgaming.us/" target="_blank" rel="noopener noreferrer">Universal Gaming Network ↗</a></footer>
+<script src="/app.js"></script><script src="/social.js"></script>
+</body>
+</html>
