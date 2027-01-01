@@ -5,4 +5,118 @@
 <section id="features" class="section"><div class="section-head"><h2>Everything in one studio.</h2><p>Spend less time juggling tools and more time connecting with your community.</p></div><div class="features"><article><span class="symbol">◫</span><h3>Plan &amp; publish</h3><p>Campaign calendars, post drafts, approval workflows and publishing schedules.</p></article><article><span class="symbol violet">✦</span><h3>Design &amp; create</h3><p>Editable ad templates, video tools, media libraries and reusable brand assets.</p></article><article><span class="symbol">↗</span><h3>Measure growth</h3><p>Reports, manually recorded metrics, UTM links and QR codes.</p></article><article><span class="symbol violet">⌂</span><h3>Keep control</h3><p>Store work locally with community workspaces, local accounts and backups.</p></article></div></section>
 <section id="download" class="section download"><div class="section-head"><p class="kicker">PUBLIC TESTING</p><h2>Get UGN Marketing.</h2><p>Windows and Linux are available for desktop testing. Install the free web app on iPhone, iPad, Android, or desktop without an app store.</p></div><article class="primary-platform" style="margin-bottom:16px"><p class="kicker">IPHONE · IPAD · ANDROID · DESKTOP</p><h3>Install the free web app</h3><p>Open the independent offline planner in your browser. On iPhone or iPad, open in Safari, tap Share, then Add to Home Screen. No Apple developer membership, Mac, subscription or UGN account required.</p><a class="button" href="app/">Open UGN Marketing web app →</a><p class="fine">Web Preview 2: offline campaigns, approvals, ad design, media, manual analytics, UTM links, notes and backups. Desktop video rendering and automated publishing remain desktop features.</p></article><div class="platforms"><article class="primary-platform"><div><p class="kicker">WINDOWS 64-BIT</p><h3>Latest verified preview</h3><p>Portable executable with bundled runtime and media tools. No separate Python installation required.</p></div><a class="button" href="https://github.com/Universal-Gaming/UGN-Marketing/releases/latest">View latest release &amp; download</a><p class="fine">The EXE is unsigned. See the release checksums and known limitations before installing.</p></article><article><h3>Linux x64</h3><p>Verified portable desktop archive. Extract and run UGN-Marketing; runtime included.</p><a href="https://github.com/Universal-Gaming/UGN-Marketing/releases/download/preview-26/UGN-Marketing-Preview-26-Linux-x64.tar.gz">Download Linux →</a></article><article><h3>Android test builds</h3><p>Standalone local marketing workspace. Android APK is a development-signed test build. iOS requires Xcode Simulator on Mac.</p><a href="https://github.com/Universal-Gaming/UGN-Marketing/releases/download/preview-26/UGN-Marketing-Mobile-Preview-2.3-Android.apk">Download Android Preview 2 APK →</a><p class="fine">Back up Preview 1 before upgrading; development signing may require reinstall.</p><br><a href="https://github.com/Universal-Gaming/UGN-Marketing/releases/download/preview-26/UGN-Marketing-Mobile-Preview-1-iOS-Simulator.zip">Download iOS Simulator Preview 1 →</a></article></div><p class="fine">Automatic publishing requires compatible external account credentials; manual posting is available. Scheduled local jobs need the application running.</p></section>
 <section class="section support"><div><h2>Build it with us.</h2><p>Share feedback and bugs with the UGN community. Do not include passwords, API tokens or private campaign data.</p></div><div class="actions"><a class="button ghost" href="https://github.com/Universal-Gaming/UGN-Marketing/issues">Report an issue</a><a class="button ghost" href="https://discord.universalgaming.us">Join UGN Discord</a></div></section></main>
-<footer><span>UGN Marketing · A UGN Studios project</span><a href="https://github.com/Universal-Gaming/UGN-Marketing">GitHub</a><a href="guide.html">Privacy &amp; setup</a><a href="https://universalgaming.us/">Universal Gaming Network</a></footer></body></html>
+<footer><span>UGN Marketing · A UGN Studios project</span><a href="https://github.com/Universal-Gaming/UGN-Marketing">GitHub</a><a href="guide.html">Privacy &amp; setup</a><a href="https://universalgaming.us/">Universal Gaming Network</a></footer>
+<script>
+/* UGN public website analytics. No Google tag is loaded before opt-in. */
+(() => {
+  'use strict';
+  const HOSTS = ['marketing.universalgaming.us'];
+  if (location.protocol !== 'https:' || !HOSTS.includes(location.hostname)) return;
+  const ID = 'G-EMLTD5YCER';
+  const KEY = 'ugn_public_analytics_v1';
+  const MAX_AGE = 180 * 86400000;
+  const denied = {analytics_storage:'denied',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'};
+  let active = false, choice = '';
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (saved && ['allow','decline'].includes(saved.choice) && Date.now() - saved.at < MAX_AGE) choice = saved.choice;
+  } catch (_) {}
+  function save(value) {
+    choice = value;
+    try { localStorage.setItem(KEY, JSON.stringify({choice:value,at:Date.now()})); } catch (_) {}
+  }
+  function start() {
+    if (active || choice !== 'allow') return;
+    active = true;
+    window['ga-disable-' + ID] = false;
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = window.gtag || function(){window.dataLayer.push(arguments);};
+    const tag = window.gtag;
+    tag('consent','default',denied);
+    tag('consent','update',{...denied,analytics_storage:'granted'});
+    tag('js',new Date());
+    tag('set','ads_data_redaction',true);
+    tag('set','url_passthrough',false);
+    let referrer = '';
+    try { if (document.referrer) referrer = new URL(document.referrer).origin + '/'; } catch (_) {}
+    const page = {page_location: location.origin + location.pathname, page_referrer:referrer, page_title:document.title};
+    tag('config',ID,{...page,send_page_view:false,allow_google_signals:false,allow_ad_personalization_signals:false,cookie_flags:'SameSite=Lax;Secure',cookie_expires:15552000,cookie_update:false});
+    tag('event','page_view',page);
+    const script = document.createElement('script');
+    script.async = true;
+    script.src='https://www.googletagmanager.com/gtag/js?id='+ID;
+    script.id='ugn-google-analytics';
+    document.head.append(script);
+  }
+  function classify(href) {
+    let u;
+    try { u = new URL(href, location.href); } catch (_) { return null; }
+    if (u.protocol !== 'https:') return null;
+    const host=u.hostname, path=u.pathname.toLowerCase();
+    const invite = (host==='discord.gg' ? path.split('/')[1] : host==='discord.com' && path.startsWith('/invite/') ? path.split('/')[2] : '');
+    const invites = {newgfwxxe5:'ugn_gaming',h5ypngnjcq:'ugn_studios',udkywsyee:'fbnc',nqydzzquwm:'ugn_gaming','4ea5cvjdqc':'ugn_development',apxvuyhugh:'project_extinction'};
+    if (host==='discord.universalgaming.us') return ['discord_directory_click','ugn_discord_directory'];
+    if (host==='studios-discord.universalgaming.us') return ['discord_join_click','ugn_studios'];
+    if (invite) return ['discord_join_click',invites[invite] || (invite==='yndcvnudwy' || invite==='zytcjcrm5h' ? 'fbnc' : 'other')];
+    if (host==='discord.com' && path==='/oauth2/authorize' && u.searchParams.get('client_id')==='1586280252575981580') return ['game_preview_click','ugn_craft_discord'];
+    if (host==='craft.sdk.universalgaming.us' && (path==='/' || path==='/index.html')) return ['game_preview_click','ugn_craft_browser'];
+    const releases = {'ugn-launcher':'ugn_worlds','ugn-blender':'ugn_model_engine','ugn-engine':'ugn_engine','ugn-communities':'ugn_communities','project-extinction-':'project_extinction'};
+    if (host==='github.com' && path.startsWith('/universal-gaming/') && path.includes('/releases/download/')) {
+      const product = releases[path.split('/')[2]];
+      if (product) return ['project_download_click',product];
+    }
+    if (host==='joinfbnc.com' && path==='/') return ['partner_website_click','fbnc'];
+    if (host==='www.universalgaming.us' || host==='universalgaming.us') return ['main_website_click','ugn'];
+    return null;
+  }
+  document.addEventListener('click', e => {
+    if (!active || choice !== 'allow' || e.defaultPrevented || !window.gtag) return;
+    const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
+    const event = a && classify(a.href);
+    if (event) window.gtag('event',event[0],{destination:event[1],transport_type:'beacon'});
+  });
+  function init() {
+    const css=document.createElement('style');
+    css.textContent=`
+      #ugn-analytics-choice[hidden]{display:none!important}
+      #ugn-analytics-choice{position:fixed;z-index:9999;right:16px;bottom:16px;width:min(360px,calc(100% - 32px));box-sizing:border-box;border:1px solid #64748b;border-radius:14px;padding:15px;background:#111827;color:#f1f5f9;box-shadow:0 8px 32px #0007;font:14px/1.45 system-ui,sans-serif;text-align:left}
+      #ugn-analytics-choice strong{display:block;font-size:16px;margin-bottom:5px;color:#fff}
+      #ugn-analytics-choice p{margin:0 0 10px;color:#dbe4ef}
+      #ugn-analytics-choice a{color:#a5e5ff;text-decoration:underline}
+      #ugn-analytics-choice .ugn-choice-buttons{display:flex;flex-wrap:wrap;gap:8px}
+      #ugn-analytics-choice button{flex:1;min-width:110px;cursor:pointer;color:#f1f5f9;background:#263449;border:1px solid #8495ab;border-radius:8px;padding:9px;font:600 13px system-ui,sans-serif}
+      #ugn-analytics-choice button:hover,#ugn-analytics-choice button:focus-visible{background:#3b4c63;outline:2px solid #a5e5ff;outline-offset:2px}
+      #ugn-analytics-settings{background:transparent;border:0;padding:8px;color:inherit;text-decoration:underline;font:inherit;cursor:pointer}
+      #ugn-analytics-settings:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+    `;
+    document.head.append(css);
+    const pane=document.createElement('section');
+    pane.id='ugn-analytics-choice';
+    pane.setAttribute('aria-label','Optional website analytics');
+    pane.hidden=!!choice;
+    pane.innerHTML='<strong>Help us grow</strong><p>Allow optional Google Analytics to help us understand which pages and community buttons are useful. No advertising personalization. Any displayed visitor counter is separate. <a href="https://projects.universalgaming.us/community/analytics-privacy.html">Analytics privacy</a></p><div class="ugn-choice-buttons"><button type="button" data-choice="allow">Allow analytics</button><button type="button" data-choice="decline">No thanks</button></div>';
+    document.body.append(pane);
+    pane.querySelectorAll('button').forEach(button=>button.addEventListener('click',()=>{
+      const value=button.dataset.choice;
+      save(value);
+      pane.hidden=true;
+      if(value==='allow') start();
+      else if(active) {
+        active=false;
+        window['ga-disable-'+ID]=true;
+        location.reload();
+      }
+    }));
+    const settings=document.createElement('button');
+    settings.id='ugn-analytics-settings';
+    settings.type='button';
+    settings.textContent='Analytics settings';
+    settings.addEventListener('click',()=>{pane.hidden=!pane.hidden;if(!pane.hidden)pane.querySelector('button').focus();});
+    (document.querySelector('footer nav, footer .footer-links, footer .footer-bottom, footer') || document.body).append(settings);
+    if(choice==='allow')start();
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();
+
+</script>
+</body></html>
